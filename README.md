@@ -87,7 +87,7 @@ Full engineering documentation:
 
 ### 1. Clone & Install Dependencies
 ```bash
-git clone <repository-url>
+git clone https://github.com/Simranchoubey/ReturnDesk.git
 cd ReturnDesk
 npm install
 ```
