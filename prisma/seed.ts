@@ -8,6 +8,11 @@ import {
 
 const prisma = new PrismaClient();
 
+interface SeedNoteDef {
+  content: string;
+  minutesAfterCreate: number;
+}
+
 interface SeedRequestDef {
   customerName: string;
   customerEmail: string;
@@ -21,10 +26,10 @@ interface SeedRequestDef {
   resolution?: ResolutionType;
   refundAmount?: string;
   hoursAgo: number;
-  notes?: Array<{ content: string; minutesAfterCreate: number }>;
+  notes?: SeedNoteDef[];
 }
 
-const SEED_REQUESTS: SeedRequestDef[] = [
+export const SEED_REQUESTS: SeedRequestDef[] = [
   // OPEN (7 requests)
   {
     customerName: "Maya Lin",
@@ -342,7 +347,7 @@ const SEED_REQUESTS: SeedRequestDef[] = [
     hoursAgo: 90,
   },
 
-  // REJECTED (6 requests)
+  // REJECTED (7 requests)
   {
     customerName: "Victoria Chen",
     customerEmail: "victoria.chen@example.com",
@@ -436,6 +441,24 @@ const SEED_REQUESTS: SeedRequestDef[] = [
     reason: "CHANGED_MIND",
     status: "REJECTED",
     hoursAgo: 150,
+  },
+  {
+    customerName: "Elena Rostova",
+    customerEmail: "elena.rostova@example.com",
+    customerPhone: "+1-415-555-0199",
+    orderId: "ORD-8507",
+    itemId: "SKU-BAG-12",
+    itemName: "Canvas Commuter Tote",
+    quantity: 1,
+    reason: "WRONG_ITEM",
+    status: "REJECTED",
+    hoursAgo: 155,
+    notes: [
+      {
+        content: "Warehouse dispatch barcode verified against shipment logs; customer ordered SKU-BAG-12 and received SKU-BAG-12.",
+        minutesAfterCreate: 50,
+      },
+    ],
   },
 
   // COMPLETED (6 requests)
@@ -554,77 +577,221 @@ const SEED_REQUESTS: SeedRequestDef[] = [
   },
 ];
 
+/**
+ * Ensures the PostgreSQL sequence 'return_request_ref_seq' is at least
+ * equal to the highest existing numeric reference in the table.
+ * This guarantees that new seed or customer inserts never collide with
+ * manually or previously seeded reference numbers.
+ */
+async function syncSequenceWithExistingRecords(
+  tx: Prisma.TransactionClient
+): Promise<number> {
+  const maxRecord = await tx.returnRequest.findFirst({
+    where: {
+      reference: {
+        startsWith: "RD-",
+      },
+    },
+    orderBy: {
+      reference: "desc",
+    },
+    select: {
+      reference: true,
+    },
+  });
+
+  let maxNum = 0;
+  if (maxRecord) {
+    const parsed = parseInt(maxRecord.reference.replace(/^RD-/, ""), 10);
+    if (!Number.isNaN(parsed) && parsed > 0) {
+      maxNum = parsed;
+    }
+  }
+
+  const seqRows = await tx.$queryRaw<
+    Array<{ last_value: bigint; is_called: boolean }>
+  >`
+    SELECT last_value, is_called FROM "return_request_ref_seq"
+  `;
+  const lastValue = Number(seqRows[0]?.last_value ?? 1);
+  const isCalled = seqRows[0]?.is_called ?? false;
+
+  if (maxNum > 0 && (lastValue < maxNum || (!isCalled && lastValue <= maxNum))) {
+    await tx.$executeRawUnsafe(
+      `SELECT setval('return_request_ref_seq', ${maxNum}, true);`
+    );
+    return maxNum;
+  }
+
+  return lastValue;
+}
+
+/**
+ * Safely generates the next reference number using the sequence,
+ * checking for collision against existing records before returning.
+ */
+async function generateSafeReference(
+  tx: Prisma.TransactionClient
+): Promise<string> {
+  while (true) {
+    const rows = await tx.$queryRaw<Array<{ seq: bigint }>>`
+      SELECT nextval('return_request_ref_seq')::bigint AS seq
+    `;
+    const seq = Number(rows[0]?.seq ?? 1);
+    const reference = `RD-${String(seq).padStart(5, "0")}`;
+
+    const existing = await tx.returnRequest.findUnique({
+      where: { reference },
+      select: { id: true },
+    });
+
+    if (!existing) {
+      return reference;
+    }
+  }
+}
+
 async function main() {
   const now = Date.now();
 
-  await prisma.$transaction(async (tx) => {
-    await tx.$executeRawUnsafe(
-      `TRUNCATE TABLE "notes", "return_requests" RESTART IDENTITY CASCADE;`
-    );
-    await tx.$executeRawUnsafe(
-      `ALTER SEQUENCE "return_request_ref_seq" RESTART WITH 1;`
-    );
+  let requestsCreated = 0;
+  let requestsSkipped = 0;
+  let notesCreated = 0;
+  let notesSkipped = 0;
 
-    for (let index = 0; index < SEED_REQUESTS.length; index++) {
-      const item = SEED_REQUESTS[index];
-      const seq = index + 1;
-      const reference = `RD-${String(seq).padStart(5, "0")}`;
-      const createdAt = new Date(now - item.hoursAgo * 60 * 60 * 1000);
-      const updatedAt = new Date(
-        createdAt.getTime() + (item.status === "OPEN" ? 0 : 45 * 60 * 1000)
-      );
+  await prisma.$transaction(
+    async (tx) => {
+      // Synchronize sequence with existing records prior to inserting any new items
+      await syncSequenceWithExistingRecords(tx);
 
-      const createdRequest = await tx.returnRequest.create({
-        data: {
-          reference,
-          customerName: item.customerName,
-          customerEmail: item.customerEmail,
-          customerPhone: item.customerPhone,
-          orderId: item.orderId,
-          itemId: item.itemId,
-          itemName: item.itemName,
-          quantity: item.quantity,
-          reason: item.reason,
-          status: item.status,
-          resolution: item.resolution ?? null,
-          refundAmount: item.refundAmount
-            ? new Prisma.Decimal(item.refundAmount)
-            : null,
-          createdAt,
-          updatedAt,
-        },
-      });
+      for (const item of SEED_REQUESTS) {
+        const createdAt = new Date(now - item.hoursAgo * 60 * 60 * 1000);
+        const updatedAt = new Date(
+          createdAt.getTime() + (item.status === "OPEN" ? 0 : 45 * 60 * 1000)
+        );
 
-      if (item.notes && item.notes.length > 0) {
-        for (const noteDef of item.notes) {
-          await tx.note.create({
+        // Check if a request already exists for this sample orderId & itemId
+        const existingRequest = await tx.returnRequest.findFirst({
+          where: {
+            orderId: item.orderId,
+            itemId: item.itemId,
+          },
+          select: {
+            id: true,
+            reference: true,
+            status: true,
+            createdAt: true,
+          },
+        });
+
+        let targetRequestId: string;
+        let baseCreatedAt: Date;
+
+        if (existingRequest) {
+          // Idempotent: preserve existing record, do not overwrite real or existing data
+          requestsSkipped++;
+          targetRequestId = existingRequest.id;
+          baseCreatedAt = existingRequest.createdAt;
+        } else {
+          // Allocate reference safely from PostgreSQL sequence
+          const reference = await generateSafeReference(tx);
+
+          const created = await tx.returnRequest.create({
             data: {
-              requestId: createdRequest.id,
-              content: noteDef.content,
-              createdAt: new Date(
-                createdAt.getTime() + noteDef.minutesAfterCreate * 60 * 1000
-              ),
+              reference,
+              customerName: item.customerName,
+              customerEmail: item.customerEmail,
+              customerPhone: item.customerPhone,
+              orderId: item.orderId,
+              itemId: item.itemId,
+              itemName: item.itemName,
+              quantity: item.quantity,
+              reason: item.reason,
+              status: item.status,
+              resolution: item.resolution ?? null,
+              refundAmount: item.refundAmount
+                ? new Prisma.Decimal(item.refundAmount)
+                : null,
+              createdAt,
+              updatedAt,
+            },
+            select: {
+              id: true,
             },
           });
+
+          requestsCreated++;
+          targetRequestId = created.id;
+          baseCreatedAt = createdAt;
+        }
+
+        // Process notes idempotently
+        if (item.notes && item.notes.length > 0) {
+          for (const noteDef of item.notes) {
+            const existingNote = await tx.note.findFirst({
+              where: {
+                requestId: targetRequestId,
+                content: noteDef.content,
+              },
+              select: {
+                id: true,
+              },
+            });
+
+            if (existingNote) {
+              notesSkipped++;
+            } else {
+              await tx.note.create({
+                data: {
+                  requestId: targetRequestId,
+                  content: noteDef.content,
+                  createdAt: new Date(
+                    baseCreatedAt.getTime() +
+                      noteDef.minutesAfterCreate * 60 * 1000
+                  ),
+                },
+              });
+              notesCreated++;
+            }
+          }
         }
       }
+
+      // Ensure sequence is aligned after seeding completes
+      await syncSequenceWithExistingRecords(tx);
+    },
+    {
+      maxWait: 15000,
+      timeout: 60000,
     }
-
-    await tx.$executeRawUnsafe(
-      `SELECT setval('return_request_ref_seq', ${SEED_REQUESTS.length}, true);`
-    );
-  });
-
-  console.log(
-    `Seeded ${SEED_REQUESTS.length} return requests across all statuses and reasons.`
   );
+
+  console.log("--------------------------------------------------");
+  console.log("ReturnDesk Idempotent Seed Completed");
+  console.log("--------------------------------------------------");
+  console.log(`Total sample requests defined:  ${SEED_REQUESTS.length}`);
+  console.log(`Return requests created:        ${requestsCreated}`);
+  console.log(`Return requests skipped:        ${requestsSkipped}`);
+  console.log(`Internal notes created:         ${notesCreated}`);
+  console.log(`Internal notes skipped:         ${notesSkipped}`);
+  console.log("--------------------------------------------------");
 }
 
-main()
-  .catch((error) => {
-    console.error("Failed to seed database:", error);
-    process.exit(1);
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+export { main as seedDatabase };
+
+const isDirectExecution =
+  process.argv[1]?.endsWith("seed.ts") ||
+  process.argv[1]?.endsWith("seed.js") ||
+  process.env.npm_lifecycle_event === "db:seed";
+
+if (isDirectExecution) {
+  main()
+    .catch((error) => {
+      console.error("ReturnDesk seed script failed:", error);
+      process.exit(1);
+    })
+    .finally(async () => {
+      await prisma.$disconnect();
+    });
+}
+

@@ -129,25 +129,35 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ## Seed Script Specification
 
-The seed script (`prisma/seed.ts`) provides a reproducible, realistic data foundation:
-- **Record Volume**: Exactly 32 comprehensive return requests.
+The seed script (`prisma/seed.ts`) provides a reproducible, production-safe, realistic data foundation:
+- **Record Volume**: 33 comprehensive sample return requests.
 - **Status Distribution**:
   - `OPEN`: 7 requests
   - `IN_REVIEW`: 7 requests
-  - `APPROVED`: 6 requests (2 Refund, 2 Replacement, 2 Store Credit)
-  - `REJECTED`: 6 requests
-  - `COMPLETED`: 6 requests (Refunds settled, Replacements delivered)
-- **Reason Distribution**: All 5 controlled reasons (`DAMAGED`: 9, `SIZE_ISSUE`: 6, `WRONG_ITEM`: 5, `CHANGED_MIND`: 6, `NOT_AS_DESCRIBED`: 6).
+  - `APPROVED`: 6 requests (Refund, Replacement, Store Credit)
+  - `REJECTED`: 7 requests
+  - `COMPLETED`: 6 requests (Refunds settled, Replacements delivered, Store credit vouchers issued)
+- **Reason Distribution**: All 5 controlled reasons (`DAMAGED`: 9, `SIZE_ISSUE`: 6, `WRONG_ITEM`: 6, `CHANGED_MIND`: 6, `NOT_AS_DESCRIBED`: 6).
 - **Business Rule Compliance**:
   - 100% compliant with BR-02: Every `APPROVED` and `COMPLETED` request with `REFUND` resolution has a positive `refundAmount`; non-refund resolutions have `refundAmount = null`. Unapproved requests (`OPEN`, `IN_REVIEW`, `REJECTED`) have `resolution = null` and `refundAmount = null`.
   - 0 live duplicates: No two active (`OPEN`, `IN_REVIEW`, `APPROVED`) requests share the same `(order_id, item_id)`.
-- **Internal Notes**: 16 requests have chronological internal notes (21 total notes attached).
-- **Sequence Synchronization**: Automatically aligns PostgreSQL sequence `return_request_ref_seq` with the maximum seeded reference (`setval('return_request_ref_seq', 32, true)`), guaranteeing that subsequent requests created via the UI or API start cleanly at `RD-00033` without collision.
-- **Idempotency**: Safely truncates tables with `CASCADE` and restarts sequences, working identically on a freshly migrated database or during local development resets.
+- **Internal Notes**: Realistic chronological internal notes attached across multiple requests and statuses.
+- **Sequence Synchronization**: Automatically aligns PostgreSQL sequence `return_request_ref_seq` with the maximum reference in the database (`RD-xxxxx`), guaranteeing that subsequent requests created via the UI or API generate the next clean sequential reference without collisions or gaps.
+- **Non-Destructive Idempotency**:
+  - Completely eliminates `TRUNCATE`, `DELETE`, or destructive database resets.
+  - Stable lookup by `(orderId, itemId)`: existing requests are safely skipped, preserving existing production or customer data.
+  - Notes are checked prior to insertion to prevent duplicate note entries.
+  - Outputs summary reporting how many requests and notes were created versus skipped.
 
 To execute the seed at any time:
 ```bash
 npm run db:seed
+```
+
+To verify the seeded counts via Prisma Studio or SQL:
+```sql
+SELECT status, count(*) FROM return_requests WHERE removed_at IS NULL GROUP BY status;
+SELECT count(*) FROM notes;
 ```
 
 ---
