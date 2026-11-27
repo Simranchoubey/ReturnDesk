@@ -170,3 +170,99 @@ All route handlers wrap execution in a centralized `withErrorHandling` / `handle
   1. `npx prisma migrate deploy` applies all SQL migrations (including constraints and partial unique index) to the Neon database.
   2. `npm run db:seed` populates initial realistic records if starting fresh.
   3. `next build` compiles the production bundle.
+
+---
+
+## 11. Professional SaaS Design System & UI Architecture
+
+### 11.1 Visual Direction & Design Philosophy
+
+ReturnDesk is designed as a **genuine, high-density internal SaaS operations tool**, avoiding the generic aesthetics of off-the-shelf admin templates. The visual language emphasizes clarity, speed, and cognitive ease for support agents managing high volumes of customer disputes:
+
+- **Neutral Backgrounds**: Canvas utilizes subtle `bg-slate-50` with high-contrast `bg-white` cards and containers.
+- **Strong Typography Hierarchy**: Tight, disciplined font scaling from `text-[11px]` metadata and monospace references (`font-mono`) up to `text-2xl font-bold tracking-tight` headers.
+- **Restrained Accent Colors**: Color is reserved exclusively for semantic signals (status, errors, interactive calls-to-action).
+- **Subtle Elevation & Borders**: Soft `border-slate-200` with `shadow-2xs` and `shadow-xs` replace harsh drop shadows.
+- **Zero Decorative Fluff**: Avoids gratuitous gradients, floating blob animations, and excessive empty cards.
+
+---
+
+### 11.2 Design Tokens & Status Color Specifications
+
+In accordance with Prompt 6 specifications, all request statuses map to accessible, high-contrast color tokens:
+
+| Request Status | Semantics & Meaning | Token Palette (Tailwind) | Visual Indicator |
+| :--- | :--- | :--- | :--- |
+| `OPEN` | Neutral / Blue — Newly received, awaiting triage | `bg-blue-50 text-blue-700 ring-blue-600/20` | Solid Blue dot (`bg-blue-600`) |
+| `IN_REVIEW` | Amber — Active agent investigation underway | `bg-amber-50 text-amber-800 ring-amber-600/25` | Solid Amber dot (`bg-amber-600`) |
+| `APPROVED` | Green — Return accepted, resolution decided | `bg-emerald-50 text-emerald-800 ring-emerald-600/20` | Solid Emerald dot (`bg-emerald-600`) |
+| `REJECTED` | Red — Dispute rejected, terminal state | `bg-rose-50 text-rose-800 ring-rose-600/20` | Solid Rose dot (`bg-rose-600`) |
+| `COMPLETED` | Dark Green / Neutral Green — Fulfilled, closed | `bg-emerald-950/5 text-emerald-900 ring-emerald-800/20` | Dark Green dot (`bg-emerald-800`) |
+
+---
+
+### 11.3 Component Library Inventory
+
+The UI is built entirely from modular, reusable components adhering to DRY principles:
+
+1. **`Sidebar` (`src/components/layout/Sidebar.tsx`)**:
+   - Fixed desktop navigation bar and mobile drawer contents.
+   - Houses ReturnDesk logo, operational status badge, main navigation links (`Dashboard`, `Return Requests`, `New Request`), queue shortcuts (`Open Queue`, `In Review`, `Approved`, `Rejected`), and system status indicator.
+2. **`TopNav` (`src/components/layout/TopNav.tsx`)**:
+   - Header with active section indicator, quick search link, mobile drawer trigger, and global "+ New Request" button.
+3. **`PageHeader` (`src/components/ui/PageHeader.tsx`)**:
+   - Standardized page header supporting breadcrumbs, page title, description, badge slots, and actionable toolbar buttons.
+4. **`Button` (`src/components/ui/Button.tsx`)**:
+   - Unified button primitive with variants (`primary`, `secondary`, `outline`, `ghost`, `danger`), sizes (`xs`, `sm`, `md`, `lg`), and built-in loading spinner (`loading={true}`).
+5. **`StatusBadge` & `ReasonBadge` (`src/components/ui/StatusBadge.tsx`)**:
+   - Strict status indicators with accessible contrast ratios and colored dot badges.
+6. **`SearchInput` (`src/components/ui/SearchInput.tsx`)**:
+   - Debounced search input with left search icon and one-click clear button (`X`).
+7. **`Pagination` (`src/components/ui/Pagination.tsx`)**:
+   - Server-side pagination controls showing "Showing X to Y of Z records", previous/next navigation buttons, and page indicators.
+8. **`FormField`, `Input`, `Select`, `Textarea` (`src/components/ui/FormField.tsx`)**:
+   - Accessible form wrappers with label, optional/required asterisk, helper text, and validation error states.
+9. **`Modal` & `ConfirmDialog` (`src/components/ui/Modal.tsx`, `ConfirmDialog.tsx`)**:
+   - Accessible dialogs supporting backdrop click, Escape key navigation, header title/description, and custom footer action buttons.
+10. **`Toast` (`src/components/ui/Toast.tsx`)**:
+    - Context-driven notification system (`useToast().success`, `.error`, `.info`) rendering slide-in alert notifications at the viewport corner.
+11. **`Skeleton`, `TableSkeleton`, `CardSkeleton` (`src/components/ui/Skeleton.tsx`)**:
+    - Subtle pulsing loading states for cards and data tables during server fetches.
+12. **`EmptyState` (`src/components/ui/EmptyState.tsx`)**:
+    - Clean empty-view placeholder with icon, title, description, and primary CTA.
+13. **`ErrorState` (`src/components/ui/ErrorState.tsx`)**:
+    - Error display with error message, error code, and retry trigger.
+14. **`NotesTimeline` (`src/components/requests/NotesTimeline.tsx`)**:
+    - Chronological audit stream displaying agent timestamped notes with append-only integrity notices and an integrated note submission form.
+
+---
+
+### 11.4 Screen Layouts & Information Density
+
+1. **Overview Dashboard (`/`)**:
+   - **Metrics Grid**: Clean 6-column grid displaying live counts for Total Active, Open, In Review, Approved, Rejected, and Completed with direct queue links.
+   - **Recent Requests Feed**: Compact list of the latest return requests, item quantities, and timestamps.
+   - **Real Database Records**: Zero placeholder mock data; all metrics hydrate directly from `/api/requests/stats`.
+2. **All Requests Listing (`/requests`)**:
+   - **High Density Controls**: Combined search bar, status filter, reason filter, and sort selector in a compact 12-column bar.
+   - **Table View ($\ge 640\text{px}$)**: Dense tabular format with sortable headers (`Reference`, `Status`, `Customer`, `Order & Item`, `Reason`, `Created`).
+   - **Mobile Cards ($< 640\text{px}$)**: Stacked responsive cards displaying essential identifiers and status badges without horizontal truncation.
+   - **Active Filter Reset**: Real-time counter showing matching records with a one-click reset action.
+3. **Create Request Intake (`/requests/new`)**:
+   - Clean 2-column structured form with distinct Customer Information and Order & Product Details sections.
+   - Client-side and server-side validation feedback; redirects to dossier with success toast on submission.
+4. **Request Details Dossier (`/requests/[id]`)**:
+   - **Decision & Lifecycle Card**: Displays current status and approved resolution details. Highlights edit lock rules when status is locked (`APPROVED`, `REJECTED`, `COMPLETED`).
+   - **Customer & Order Cards**: Customer contact details, order ID, product SKU, item description, and quantity.
+   - **Operations Log**: Dedicated right-hand timeline (`NotesTimeline`) displaying immutable chronological agent notes.
+   - **Lifecycle Actions Toolbar**: Contextual action buttons based strictly on `getLegalActions(request.status)`.
+
+---
+
+### 11.5 Responsive Breakpoints & Viewport Testing
+
+The design system has been verified across four standardized viewport tiers:
+- **Mobile (`375px`)**: Slide-out navigation drawer via hamburger menu; table degrades gracefully into touch-friendly cards; stacked modal action buttons.
+- **Tablet (`768px`)**: Tabular data view with horizontal overflow scroll; 3-column metric cards; side-by-side modal footers.
+- **Laptop (`1024px`)**: Fixed 256px (`w-64`) desktop sidebar; top navigation bar; 12-column grid layout (7-col dossier details, 5-col operations log).
+- **Desktop (`1440px`)**: Centered max-width container (`max-w-7xl`); expansive high-density table view with all columns visible without horizontal scrolling.

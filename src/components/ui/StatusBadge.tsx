@@ -9,36 +9,55 @@ import {
   STATUS_LABELS,
 } from "@/lib/domain/return-rules";
 
+/**
+ * Prompt 6 Status Color Specifications:
+ * OPEN: Neutral or blue (sky-700 / blue-700 on neutral blue background)
+ * IN_REVIEW: Amber (amber-800 on warm amber background)
+ * APPROVED: Green (emerald-800 on fresh green background)
+ * REJECTED: Red (rose-800 on soft red background)
+ * COMPLETED: Neutral green or dark green (emerald-950/5 text-emerald-900 ring-emerald-800/20 with dark green dot)
+ */
 const STATUS_STYLES: Readonly<
   Record<RequestStatus, { badge: string; dot: string }>
 > = {
   OPEN: {
-    badge: "bg-sky-50 text-sky-800 ring-sky-600/20",
-    dot: "bg-sky-500",
+    badge: "bg-blue-50 text-blue-700 ring-blue-600/20",
+    dot: "bg-blue-600",
   },
   IN_REVIEW: {
     badge: "bg-amber-50 text-amber-800 ring-amber-600/25",
-    dot: "bg-amber-500",
+    dot: "bg-amber-600",
   },
   APPROVED: {
     badge: "bg-emerald-50 text-emerald-800 ring-emerald-600/20",
-    dot: "bg-emerald-500",
+    dot: "bg-emerald-600",
   },
   REJECTED: {
     badge: "bg-rose-50 text-rose-800 ring-rose-600/20",
-    dot: "bg-rose-500",
+    dot: "bg-rose-600",
   },
   COMPLETED: {
-    badge: "bg-slate-100 text-slate-700 ring-slate-500/20",
-    dot: "bg-slate-500",
+    badge: "bg-emerald-950/5 text-emerald-900 ring-emerald-800/20",
+    dot: "bg-emerald-800",
   },
 };
 
-export function StatusBadge({ status }: { status: RequestStatus }) {
+export function StatusBadge({
+  status,
+  size = "md",
+}: {
+  status: RequestStatus;
+  size?: "sm" | "md";
+}) {
   const style = STATUS_STYLES[status];
+  const sizeClasses =
+    size === "sm"
+      ? "px-2 py-0.5 text-[11px]"
+      : "px-2.5 py-0.5 text-xs";
+
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset whitespace-nowrap ${style.badge}`}
+      className={`inline-flex items-center gap-1.5 rounded-full font-medium ring-1 ring-inset whitespace-nowrap ${sizeClasses} ${style.badge}`}
     >
       <span className={`h-1.5 w-1.5 rounded-full ${style.dot}`} />
       {STATUS_LABELS[status]}
@@ -48,7 +67,7 @@ export function StatusBadge({ status }: { status: RequestStatus }) {
 
 export function ReasonBadge({ reason }: { reason: ReturnReason }) {
   return (
-    <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 whitespace-nowrap">
+    <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 ring-1 ring-slate-200/50 whitespace-nowrap">
       {REASON_LABELS[reason]}
     </span>
   );
