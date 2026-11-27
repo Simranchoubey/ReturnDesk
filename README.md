@@ -73,6 +73,7 @@ Full engineering documentation:
 - [`docs/TEST_PLAN.md`](docs/TEST_PLAN.md) — Unit, integration, concurrency, and E2E testing strategies.
 - [`docs/QA_REPORT.md`](docs/QA_REPORT.md) — Full QA audit report with test results and code locations.
 - [`docs/REQUIREMENT_TRACEABILITY.md`](docs/REQUIREMENT_TRACEABILITY.md) — Complete traceability matrix mapping requirements to code.
+- [`docs/FINAL_REVIEW.md`](docs/FINAL_REVIEW.md) — Final technical review, independent audit, and score optimization report.
 - [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) — Milestone tracking and verification status.
 
 ---
