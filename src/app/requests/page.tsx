@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { RequestStatus, ReturnReason } from "@prisma/client";
@@ -10,7 +10,6 @@ import {
   PlusCircle,
   RefreshCw,
 } from "lucide-react";
-import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { SearchInput } from "@/components/ui/SearchInput";
 import { Select } from "@/components/ui/FormField";
@@ -34,59 +33,62 @@ import {
 } from "@/lib/domain/return-rules";
 import type { PaginatedRequestsDto } from "@/lib/types/return-request";
 
+/**
+ * URL is the single source of truth for all filter/sort/page state.
+ * Reading directly from searchParams on every render means any navigation
+ * (Link click, back/forward, dashboard card click) automatically reflects
+ * in the UI without needing a local state sync effect.
+ */
 function RequestsListContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  // URL state synchronization
-  const initialSearch = searchParams.get("search") ?? "";
-  const initialStatus = (searchParams.get("status") as RequestStatus) || "";
-  const initialReason = (searchParams.get("reason") as ReturnReason) || "";
-  const initialSortBy = (searchParams.get("sortBy") as SortableField) || "createdAt";
-  const initialSortOrder = (searchParams.get("sortOrder") as SortDirection) || "desc";
-  const initialPage = Number(searchParams.get("page")) || 1;
+  // Derive all filter state directly from URL — updated on every render
+  const status = (searchParams.get("status") as RequestStatus) || "";
+  const reason = (searchParams.get("reason") as ReturnReason) || "";
+  const sortBy = (searchParams.get("sortBy") as SortableField) || "createdAt";
+  const sortOrder = (searchParams.get("sortOrder") as SortDirection) || "desc";
+  const page = Number(searchParams.get("page")) || 1;
 
-  const [searchInput, setSearchInput] = useState(initialSearch);
-  const [debouncedSearch, setDebouncedSearch] = useState(initialSearch);
-  const [status, setStatus] = useState<string>(initialStatus);
-  const [reason, setReason] = useState<string>(initialReason);
-  const [sortBy, setSortBy] = useState<SortableField>(initialSortBy);
-  const [sortOrder, setSortOrder] = useState<SortDirection>(initialSortOrder);
-  const [page, setPage] = useState<number>(initialPage);
+  // Search input has a local state only for debouncing the typed value
+  const [searchInput, setSearchInput] = useState(searchParams.get("search") ?? "");
+  const [debouncedSearch, setDebouncedSearch] = useState(searchParams.get("search") ?? "");
 
   const [data, setData] = useState<PaginatedRequestsDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
 
-  // Debounce search input by 350ms
+  /**
+   * Debounce: when the user types in the search box, wait 350 ms then
+   * push the new search term into the URL (which triggers a re-render and
+   * a fresh data fetch via the effect below).
+   */
   useEffect(() => {
     const handler = setTimeout(() => {
-      setDebouncedSearch(searchInput.trim());
-      setPage(1);
+      const trimmed = searchInput.trim();
+      setDebouncedSearch(trimmed);
+
+      // Push debounced search into URL, resetting page to 1
+      const params = new URLSearchParams(searchParams.toString());
+      if (trimmed) {
+        params.set("search", trimmed);
+      } else {
+        params.delete("search");
+      }
+      params.delete("page"); // reset to page 1 on new search
+      const targetUrl = params.toString() ? `/requests?${params.toString()}` : "/requests";
+      router.replace(targetUrl, { scroll: false });
     }, 350);
 
     return () => clearTimeout(handler);
-  }, [searchInput]);
+  }, [searchInput]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Sync to URL search parameters for shareability
-  useEffect(() => {
-    const params = new URLSearchParams();
-    if (debouncedSearch) params.set("search", debouncedSearch);
-    if (status) params.set("status", status);
-    if (reason) params.set("reason", reason);
-    if (sortBy !== "createdAt") params.set("sortBy", sortBy);
-    if (sortOrder !== "desc") params.set("sortOrder", sortOrder);
-    if (page > 1) params.set("page", String(page));
-
-    const queryString = params.toString();
-    const currentQuery = searchParams.toString();
-    if (queryString !== currentQuery) {
-      const targetUrl = queryString ? `/requests?${queryString}` : "/requests";
-      router.replace(targetUrl, { scroll: false });
-    }
-  }, [debouncedSearch, status, reason, sortBy, sortOrder, page, router, searchParams]);
-
-  const fetchRequests = useCallback(async () => {
+  /**
+   * Fetch data whenever any URL-derived filter changes.
+   * searchParams is the reactive source: changing the URL rerenders the
+   * component, which changes these derived values, which triggers this effect.
+   */
+  const fetchRequests = async () => {
     setLoading(true);
     setError(null);
 
@@ -109,7 +111,7 @@ function RequestsListContent() {
     } finally {
       setLoading(false);
     }
-  }, [debouncedSearch, status, reason, sortBy, sortOrder, page]);
+  };
 
   useEffect(() => {
     let active = true;
@@ -122,6 +124,7 @@ function RequestsListContent() {
     queryParams.set("page", String(page));
     queryParams.set("limit", "10");
 
+    setLoading(true);
     apiFetch<PaginatedRequestsDto>(`/api/requests?${queryParams.toString()}`)
       .then((res) => {
         if (active) {
@@ -145,55 +148,75 @@ function RequestsListContent() {
     debouncedSearch || status || reason || sortBy !== "createdAt" || sortOrder !== "desc"
   );
 
+  /**
+   * Push a partial URL update: merges new params over the current URL params.
+   * Always resets page to 1 when a filter changes.
+   * Default values (createdAt/desc) are omitted from the URL to keep it clean.
+   */
+  const pushFilter = (overrides: Record<string, string | null>) => {
+    const params = new URLSearchParams(searchParams.toString());
+    Object.entries(overrides).forEach(([k, v]) => {
+      const isDefault =
+        (k === "sortBy" && v === "createdAt") ||
+        (k === "sortOrder" && v === "desc");
+      if (v === null || v === "" || isDefault) {
+        params.delete(k);
+      } else {
+        params.set(k, v);
+      }
+    });
+    params.delete("page"); // reset page when any filter changes
+    const qs = params.toString();
+    router.replace(qs ? `/requests?${qs}` : "/requests", { scroll: false });
+  };
+
   const clearAllFilters = () => {
     setSearchInput("");
     setDebouncedSearch("");
-    setStatus("");
-    setReason("");
-    setSortBy("createdAt");
-    setSortOrder("desc");
-    setPage(1);
+    router.replace("/requests", { scroll: false });
   };
 
   const toggleSort = (field: SortableField) => {
     if (sortBy === field) {
-      setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"));
+      pushFilter({ sortBy: field, sortOrder: sortOrder === "asc" ? "desc" : "asc" });
     } else {
-      setSortBy(field);
-      setSortOrder("desc");
+      pushFilter({ sortBy: field, sortOrder: "desc" });
     }
-    setPage(1);
   };
 
   return (
     <div className="space-y-5">
       {/* Page Header */}
-      <PageHeader
-        title="Return Requests"
-        description="Search, filter, inspect, and transition active customer return requests across orders."
-        actions={
-          <div className="flex items-center gap-2">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+            Return Requests
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Search, filter, and manage active customer return requests.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={loading}
+            onClick={fetchRequests}
+            icon={<RefreshCw className="h-3.5 w-3.5" />}
+          >
+            Refresh
+          </Button>
+          <Link href="/requests/new">
             <Button
-              variant="secondary"
+              variant="primary"
               size="sm"
-              loading={loading}
-              onClick={fetchRequests}
-              icon={<RefreshCw className="h-3.5 w-3.5" />}
+              icon={<PlusCircle className="h-3.5 w-3.5" />}
             >
-              Refresh
+              New Request
             </Button>
-            <Link href="/requests/new">
-              <Button
-                variant="primary"
-                size="sm"
-                icon={<PlusCircle className="h-3.5 w-3.5" />}
-              >
-                New Request
-              </Button>
-            </Link>
-          </div>
-        }
-      />
+          </Link>
+        </div>
+      </div>
 
       {error ? (
         <ErrorState
@@ -204,7 +227,7 @@ function RequestsListContent() {
       ) : null}
 
       {/* Filter & Control Bar */}
-      <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-3">
+      <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
           {/* Search Input */}
           <div className="lg:col-span-5">
@@ -221,8 +244,7 @@ function RequestsListContent() {
             <Select
               value={status}
               onChange={(e) => {
-                setStatus(e.target.value);
-                setPage(1);
+                pushFilter({ status: e.target.value || null });
               }}
               aria-label="Filter by status"
             >
@@ -240,8 +262,7 @@ function RequestsListContent() {
             <Select
               value={reason}
               onChange={(e) => {
-                setReason(e.target.value);
-                setPage(1);
+                pushFilter({ reason: e.target.value || null });
               }}
               aria-label="Filter by reason"
             >
@@ -263,9 +284,7 @@ function RequestsListContent() {
                   SortableField,
                   SortDirection,
                 ];
-                setSortBy(sb);
-                setSortOrder(so);
-                setPage(1);
+                pushFilter({ sortBy: sb, sortOrder: so });
               }}
               aria-label="Sort by field and direction"
             >
@@ -283,7 +302,7 @@ function RequestsListContent() {
 
         {/* Filter Summary & Quick Reset */}
         {hasActiveFilters && (
-          <div className="flex items-center justify-between border-t border-slate-100 pt-2.5 text-xs text-slate-500">
+          <div className="flex items-center justify-between border-t border-slate-100 mt-3 pt-3 text-xs text-slate-500">
             <span>
               Filtered results:{" "}
               <strong className="text-slate-900 font-semibold">
@@ -294,7 +313,7 @@ function RequestsListContent() {
               type="button"
               onClick={clearAllFilters}
               aria-label="Clear filters"
-              className="inline-flex items-center gap-1 font-medium text-slate-700 hover:text-slate-900 transition-colors"
+              className="inline-flex items-center gap-1 font-medium text-slate-600 hover:text-slate-900 transition-colors"
             >
               <FilterX className="h-3 w-3" />
               Clear filters
@@ -304,7 +323,7 @@ function RequestsListContent() {
       </div>
 
       {/* Main Listing View */}
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         {loading && !data ? (
           <div className="p-4">
             <TableSkeleton rows={8} cols={6} />
@@ -324,7 +343,7 @@ function RequestsListContent() {
                 </Button>
               ) : (
                 <Link href="/requests/new">
-                  <Button variant="primary" size="sm">
+                  <Button variant="primary" size="sm" icon={<PlusCircle className="h-3.5 w-3.5" />}>
                     Create first request
                   </Button>
                 </Link>
@@ -336,23 +355,23 @@ function RequestsListContent() {
             {/* Desktop Table View */}
             <div className="hidden sm:block overflow-x-auto">
               <table className="w-full text-left text-xs text-slate-600">
-                <thead className="border-b border-slate-200 bg-slate-50/80 font-medium text-slate-700">
+                <thead className="border-b border-slate-200 bg-slate-50 text-slate-500">
                   <tr>
-                    <th scope="col" className="px-4 py-3">
+                    <th scope="col" className="px-4 py-3 font-semibold">
                       <button
                         type="button"
                         onClick={() => toggleSort("reference")}
-                        className="inline-flex items-center gap-1 font-semibold hover:text-slate-900 transition-colors"
+                        className="inline-flex items-center gap-1 hover:text-slate-800 transition-colors"
                       >
                         Reference
                         <ArrowUpDown className="h-3 w-3 text-slate-400" />
                       </button>
                     </th>
-                    <th scope="col" className="px-4 py-3">
+                    <th scope="col" className="px-4 py-3 font-semibold">
                       <button
                         type="button"
                         onClick={() => toggleSort("status")}
-                        className="inline-flex items-center gap-1 font-semibold hover:text-slate-900 transition-colors"
+                        className="inline-flex items-center gap-1 hover:text-slate-800 transition-colors"
                       >
                         Status
                         <ArrowUpDown className="h-3 w-3 text-slate-400" />
@@ -361,11 +380,11 @@ function RequestsListContent() {
                     <th scope="col" className="px-4 py-3 font-semibold">Customer</th>
                     <th scope="col" className="px-4 py-3 font-semibold">Order & Item</th>
                     <th scope="col" className="px-4 py-3 font-semibold">Reason</th>
-                    <th scope="col" className="px-4 py-3">
+                    <th scope="col" className="px-4 py-3 font-semibold">
                       <button
                         type="button"
                         onClick={() => toggleSort("createdAt")}
-                        className="inline-flex items-center gap-1 font-semibold hover:text-slate-900 transition-colors"
+                        className="inline-flex items-center gap-1 hover:text-slate-800 transition-colors"
                       >
                         Created
                         <ArrowUpDown className="h-3 w-3 text-slate-400" />
@@ -380,41 +399,41 @@ function RequestsListContent() {
                   {data.items.map((req) => (
                     <tr
                       key={req.id}
-                      className="transition-colors hover:bg-slate-50/70"
+                      className="transition-colors hover:bg-slate-50/60 group"
                     >
-                      <td className="px-4 py-3 font-mono font-semibold text-slate-900">
+                      <td className="px-4 py-3.5 font-mono text-xs font-bold text-slate-900">
                         <Link
                           href={`/requests/${req.id}`}
-                          className="hover:underline"
+                          className="hover:underline underline-offset-2"
                         >
                           {req.reference}
                         </Link>
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3.5">
                         <StatusBadge status={req.status} size="sm" />
                       </td>
-                      <td className="px-4 py-3">
-                        <p className="font-medium text-slate-900">
+                      <td className="px-4 py-3.5">
+                        <p className="font-medium text-slate-900 leading-tight">
                           {req.customerName}
                         </p>
-                        <p className="text-[11px] text-slate-400">
+                        <p className="text-[11px] text-slate-400 mt-0.5">
                           {req.customerEmail}
                         </p>
                       </td>
-                      <td className="px-4 py-3">
-                        <p className="font-mono text-slate-700">{req.orderId}</p>
-                        <p className="text-slate-900 truncate max-w-xs">
+                      <td className="px-4 py-3.5">
+                        <p className="font-mono text-[11px] text-slate-500">{req.orderId}</p>
+                        <p className="text-slate-800 font-medium leading-tight mt-0.5 truncate max-w-[180px]">
                           {req.itemName}{" "}
-                          <span className="text-slate-400">&times; {req.quantity}</span>
+                          <span className="text-slate-400 font-normal">&times; {req.quantity}</span>
                         </p>
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3.5">
                         <ReasonBadge reason={req.reason} />
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap text-slate-500">
+                      <td className="px-4 py-3.5 whitespace-nowrap text-slate-500">
                         {formatShortDate(req.createdAt)}
                       </td>
-                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                      <td className="px-4 py-3.5 text-right whitespace-nowrap">
                         <Link href={`/requests/${req.id}`}>
                           <Button variant="secondary" size="xs">
                             View
@@ -433,7 +452,7 @@ function RequestsListContent() {
                 <Link
                   key={req.id}
                   href={`/requests/${req.id}`}
-                  className="block p-4 transition-colors hover:bg-slate-50/80 active:bg-slate-100"
+                  className="block px-4 py-4 transition-colors hover:bg-slate-50/80 active:bg-slate-100"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-xs font-bold text-slate-900">
@@ -442,20 +461,20 @@ function RequestsListContent() {
                     <StatusBadge status={req.status} size="sm" />
                   </div>
 
-                  <p className="mt-1.5 text-sm font-medium text-slate-900">
+                  <p className="mt-2 text-sm font-medium text-slate-900 leading-snug">
                     {req.itemName}{" "}
                     <span className="font-normal text-slate-400">
                       &times; {req.quantity}
                     </span>
                   </p>
 
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
                     <span>{req.customerName}</span>
                     <span>&bull;</span>
-                    <span className="font-mono text-slate-700">{req.orderId}</span>
+                    <span className="font-mono text-slate-600">{req.orderId}</span>
                   </div>
 
-                  <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2 text-[11px]">
+                  <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-[11px]">
                     <ReasonBadge reason={req.reason} />
                     <span className="text-slate-400">
                       {formatShortDate(req.createdAt)}
@@ -468,7 +487,16 @@ function RequestsListContent() {
             {/* Pagination Component */}
             <Pagination
               pagination={data.pagination}
-              onPageChange={(newPage) => setPage(newPage)}
+              onPageChange={(newPage) => {
+                const params = new URLSearchParams(searchParams.toString());
+                if (newPage > 1) {
+                  params.set("page", String(newPage));
+                } else {
+                  params.delete("page");
+                }
+                const qs = params.toString();
+                router.replace(qs ? `/requests?${qs}` : "/requests", { scroll: false });
+              }}
               loading={loading}
             />
           </>
