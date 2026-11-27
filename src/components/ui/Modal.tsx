@@ -46,6 +46,9 @@ export function Modal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div
         className={`w-full ${MAX_WIDTHS[maxWidth]} rounded-xl border border-slate-200 bg-white p-6 shadow-xl space-y-4`}
