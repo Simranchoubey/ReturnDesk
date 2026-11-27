@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SEED_REQUESTS } from "../../../../prisma/seed";
+import { isSeedOwnedRecord, SEED_REQUESTS } from "../../../../prisma/seed";
 
 describe("ReturnDesk Seed Data Validation", () => {
   it("contains exactly 33 sample requests", () => {
@@ -87,3 +87,85 @@ describe("ReturnDesk Seed Data Validation", () => {
     expect(statusesWithNotes.size).toBeGreaterThanOrEqual(4);
   });
 });
+
+describe("Seed Ownership Guard (isSeedOwnedRecord)", () => {
+  const sampleSeed = SEED_REQUESTS[0]; // Maya Lin, ORD-8801, SKU-KTL-01
+
+  it("positively identifies matching seed records", () => {
+    const existing = {
+      orderId: "ORD-8801",
+      itemId: "SKU-KTL-01",
+      customerName: "Maya Lin",
+      customerEmail: "maya.lin@example.com",
+      itemName: "Matte Ceramic Pour-Over Kettle",
+    };
+    expect(isSeedOwnedRecord(existing, sampleSeed)).toBe(true);
+  });
+
+  it("positively identifies records with whitespace or case differences in email/name", () => {
+    const existing = {
+      orderId: "ORD-8801",
+      itemId: "SKU-KTL-01",
+      customerName: "  MAYA LIN ",
+      customerEmail: " Maya.Lin@Example.com ",
+      itemName: "Matte Ceramic Pour-Over Kettle",
+    };
+    expect(isSeedOwnedRecord(existing, sampleSeed)).toBe(true);
+  });
+
+  it("rejects real customer records with different email", () => {
+    const realCustomer = {
+      orderId: "ORD-8801",
+      itemId: "SKU-KTL-01",
+      customerName: "Maya Lin",
+      customerEmail: "real.customer@corporate.org",
+      itemName: "Matte Ceramic Pour-Over Kettle",
+    };
+    expect(isSeedOwnedRecord(realCustomer, sampleSeed)).toBe(false);
+  });
+
+  it("rejects real customer records with different customer name", () => {
+    const realCustomer = {
+      orderId: "ORD-8801",
+      itemId: "SKU-KTL-01",
+      customerName: "Jane Doe",
+      customerEmail: "maya.lin@example.com",
+      itemName: "Matte Ceramic Pour-Over Kettle",
+    };
+    expect(isSeedOwnedRecord(realCustomer, sampleSeed)).toBe(false);
+  });
+
+  it("rejects records with different orderId or itemId", () => {
+    const differentOrder = {
+      orderId: "ORD-9999",
+      itemId: "SKU-KTL-01",
+      customerName: "Maya Lin",
+      customerEmail: "maya.lin@example.com",
+      itemName: "Matte Ceramic Pour-Over Kettle",
+    };
+    expect(isSeedOwnedRecord(differentOrder, sampleSeed)).toBe(false);
+  });
+});
+
+describe("Numeric Reference Sorting & Sequence Logic", () => {
+  it("demonstrates why numeric comparison is required over lexicographical comparison", () => {
+    const references = ["RD-9", "RD-10", "RD-99", "RD-100", "RD-00033"];
+
+    // Lexicographical sorting incorrectly places RD-100 before RD-99
+    const lexicographical = [...references].sort((a, b) => b.localeCompare(a));
+    expect(lexicographical[0]).toBe("RD-99"); // In string order, "99" > "100" — this was the bug!
+
+    // Numeric sorting extracts the number after "RD-" and compares numerically
+    const extractNum = (ref: string): number => {
+      const match = ref.match(/^RD-([0-9]+)$/);
+      return match ? parseInt(match[1], 10) : 0;
+    };
+
+    const numericSorted = [...references].sort((a, b) => extractNum(b) - extractNum(a));
+    expect(numericSorted[0]).toBe("RD-100"); // Correctly identifies RD-100 as highest!
+    expect(extractNum("RD-100")).toBe(100);
+    expect(extractNum("RD-00033")).toBe(33);
+    expect(extractNum("RD-99")).toBe(99);
+  });
+});
+

@@ -578,35 +578,56 @@ export const SEED_REQUESTS: SeedRequestDef[] = [
 ];
 
 /**
+ * Positively verifies whether an existing database request belongs to the seed dataset.
+ * Requires an exact match on orderId, itemId, itemName, customerName, and customerEmail.
+ * Real customer records that happen to share an orderId/itemId will NOT match and are protected.
+ */
+export function isSeedOwnedRecord(
+  existing: {
+    customerEmail: string;
+    customerName: string;
+    orderId: string;
+    itemId: string;
+    itemName: string;
+  },
+  seedItem: SeedRequestDef
+): boolean {
+  return (
+    existing.orderId === seedItem.orderId &&
+    existing.itemId === seedItem.itemId &&
+    existing.customerEmail.trim().toLowerCase() ===
+      seedItem.customerEmail.trim().toLowerCase() &&
+    existing.customerName.trim().toLowerCase() ===
+      seedItem.customerName.trim().toLowerCase() &&
+    existing.itemName.trim() === seedItem.itemName.trim()
+  );
+}
+
+/**
  * Ensures the PostgreSQL sequence 'return_request_ref_seq' is at least
  * equal to the highest existing numeric reference in the table.
- * This guarantees that new seed or customer inserts never collide with
- * manually or previously seeded reference numbers.
+ * Uses safe numeric comparison in PostgreSQL (casting extracted digits to bigint)
+ * rather than lexicographical string comparison.
  */
 async function syncSequenceWithExistingRecords(
   tx: Prisma.TransactionClient
 ): Promise<number> {
-  const maxRecord = await tx.returnRequest.findFirst({
-    where: {
-      reference: {
-        startsWith: "RD-",
-      },
-    },
-    orderBy: {
-      reference: "desc",
-    },
-    select: {
-      reference: true,
-    },
-  });
+  const maxRows = await tx.$queryRaw<
+    Array<{ max_ref: bigint | number | null }>
+  >`
+    SELECT COALESCE(
+      MAX(
+        CAST(
+          SUBSTRING(reference FROM '^RD-([0-9]+)$') AS bigint
+        )
+      ),
+      0
+    )::bigint AS max_ref
+    FROM "return_requests"
+    WHERE reference ~ '^RD-[0-9]+$'
+  `;
 
-  let maxNum = 0;
-  if (maxRecord) {
-    const parsed = parseInt(maxRecord.reference.replace(/^RD-/, ""), 10);
-    if (!Number.isNaN(parsed) && parsed > 0) {
-      maxNum = parsed;
-    }
-  }
+  const maxNum = Number(maxRows[0]?.max_ref ?? 0);
 
   const seqRows = await tx.$queryRaw<
     Array<{ last_value: bigint; is_called: boolean }>
@@ -679,19 +700,62 @@ async function main() {
           select: {
             id: true,
             reference: true,
+            customerEmail: true,
+            customerName: true,
+            orderId: true,
+            itemId: true,
+            itemName: true,
             status: true,
             createdAt: true,
           },
         });
 
-        let targetRequestId: string;
-        let baseCreatedAt: Date;
-
         if (existingRequest) {
-          // Idempotent: preserve existing record, do not overwrite real or existing data
+          // Check if this existing record is positively identified as a seed-owned record
+          const isSeedOwned = isSeedOwnedRecord(existingRequest, item);
           requestsSkipped++;
-          targetRequestId = existingRequest.id;
-          baseCreatedAt = existingRequest.createdAt;
+
+          if (!isSeedOwned) {
+            // Guard real customer records: never attach seed notes to non-seed records
+            console.warn(
+              `[SEED GUARD] Skipped seed request ${item.orderId}/${item.itemId}: matched existing non-seed record (${existingRequest.reference}). Preserved customer data and omitted seed notes.`
+            );
+            if (item.notes && item.notes.length > 0) {
+              notesSkipped += item.notes.length;
+            }
+            continue;
+          }
+
+          // Positively identified seed-owned record: idempotently ensure sample notes exist
+          if (item.notes && item.notes.length > 0) {
+            for (const noteDef of item.notes) {
+              const existingNote = await tx.note.findFirst({
+                where: {
+                  requestId: existingRequest.id,
+                  content: noteDef.content,
+                },
+                select: {
+                  id: true,
+                },
+              });
+
+              if (existingNote) {
+                notesSkipped++;
+              } else {
+                await tx.note.create({
+                  data: {
+                    requestId: existingRequest.id,
+                    content: noteDef.content,
+                    createdAt: new Date(
+                      existingRequest.createdAt.getTime() +
+                        noteDef.minutesAfterCreate * 60 * 1000
+                    ),
+                  },
+                });
+                notesCreated++;
+              }
+            }
+          }
         } else {
           // Allocate reference safely from PostgreSQL sequence
           const reference = await generateSafeReference(tx);
@@ -721,32 +785,16 @@ async function main() {
           });
 
           requestsCreated++;
-          targetRequestId = created.id;
-          baseCreatedAt = createdAt;
-        }
 
-        // Process notes idempotently
-        if (item.notes && item.notes.length > 0) {
-          for (const noteDef of item.notes) {
-            const existingNote = await tx.note.findFirst({
-              where: {
-                requestId: targetRequestId,
-                content: noteDef.content,
-              },
-              select: {
-                id: true,
-              },
-            });
-
-            if (existingNote) {
-              notesSkipped++;
-            } else {
+          // Attach seed notes to the newly created seed request
+          if (item.notes && item.notes.length > 0) {
+            for (const noteDef of item.notes) {
               await tx.note.create({
                 data: {
-                  requestId: targetRequestId,
+                  requestId: created.id,
                   content: noteDef.content,
                   createdAt: new Date(
-                    baseCreatedAt.getTime() +
+                    createdAt.getTime() +
                       noteDef.minutesAfterCreate * 60 * 1000
                   ),
                 },
@@ -765,6 +813,7 @@ async function main() {
       timeout: 60000,
     }
   );
+
 
   console.log("--------------------------------------------------");
   console.log("ReturnDesk Idempotent Seed Completed");
