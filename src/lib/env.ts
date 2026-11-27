@@ -8,6 +8,17 @@ const envSchema = z.object({
       (val) => val.startsWith("postgres://") || val.startsWith("postgresql://"),
       "DATABASE_URL must be a valid PostgreSQL connection string."
     ),
+  DIRECT_URL: z
+    .string()
+    .min(1, "DIRECT_URL must not be empty if provided.")
+    .refine(
+      (val) => val.startsWith("postgres://") || val.startsWith("postgresql://"),
+      "DIRECT_URL must be a valid PostgreSQL connection string."
+    )
+    .optional(),
+  NODE_ENV: z
+    .enum(["development", "test", "production"])
+    .default("development"),
 });
 
 let cachedEnv: z.infer<typeof envSchema> | null = null;
@@ -23,6 +34,7 @@ export function getEnv(): z.infer<typeof envSchema> {
 
   const parsed = envSchema.safeParse({
     DATABASE_URL: process.env.DATABASE_URL,
+    DIRECT_URL: process.env.DIRECT_URL || undefined,
     NODE_ENV: process.env.NODE_ENV || "development",
   });
 

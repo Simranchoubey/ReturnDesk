@@ -101,6 +101,7 @@ cp .env.example .env
 Edit `.env` to specify your PostgreSQL connection string:
 ```env
 DATABASE_URL="postgresql://username:password@localhost:5432/returndesk?schema=public"
+DIRECT_URL="postgresql://username:password@localhost:5432/returndesk?schema=public"
 TEST_DATABASE_URL="postgresql://username:password@localhost:5432/returndesk_test?schema=public"
 NODE_ENV="development"
 ```
@@ -176,32 +177,38 @@ ReturnDesk is engineered specifically for zero-friction deployment to Vercel wit
 
 ### Step-by-Step Vercel & Neon Deployment Guide
 
-1. **Create Neon PostgreSQL Database**:
-   - Log in to [Neon](https://neon.tech) and create a new project.
-   - Neon provides a pooled connection string (with PgBouncer) and a direct connection string. Copy the connection string:
-     ```
-     postgresql://username:password@ep-cool-frost-123456.us-east-2.aws.neon.tech/neondb?sslmode=require
-     ```
+1. **Provision Neon Serverless PostgreSQL**:
+   - Create a project on [Neon](https://neon.tech).
+   - In the Neon Console Dashboard, obtain both connection strings:
+     - **Pooled Connection String** (includes `-pooler` in the host; for runtime queries):
+       ```env
+       DATABASE_URL="postgresql://username:password@ep-sample-123456-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require"
+       ```
+     - **Direct Connection String** (unpooled; without `-pooler`; for Prisma DDL migrations & advisory locks):
+       ```env
+       DIRECT_URL="postgresql://username:password@ep-sample-123456.us-east-2.aws.neon.tech/neondb?sslmode=require"
+       ```
 
-2. **Run Migrations on Production Database**:
-   Run the migration deploy command from your local terminal targeting the Neon database:
+2. **Run Production Migrations (Zero Downtime / Non-Destructive)**:
+   Prisma automatically routes migration DDL through `DIRECT_URL` to bypass transaction pooling limitations:
    ```bash
-   DATABASE_URL="<your-neon-database-url>" npx prisma migrate deploy
+   npx prisma migrate deploy
    ```
+   *(Never execute `prisma migrate reset` against production data).*
 
-3. **Seed Production Database (Initial Setup)**:
+3. **Seed Initial Database**:
+   Populate the clean database with 32 baseline requests and sequence alignment:
    ```bash
-   DATABASE_URL="<your-neon-database-url>" npm run db:seed
+   npm run db:seed
    ```
 
 4. **Deploy to Vercel**:
-   - Push your code to GitHub / GitLab.
    - Import the repository in [Vercel](https://vercel.com/new).
-   - In **Project Settings → Environment Variables**, add:
-     - `DATABASE_URL`: `<your-neon-database-url>`
-     - `NODE_ENV`: `production`
-   - Framework Preset: `Next.js` (auto-detected via `vercel.json`).
-   - Click **Deploy**.
+   - In **Project Settings → Environment Variables**, configure:
+     - `DATABASE_URL`: Your Neon **pooled** connection string.
+     - `DIRECT_URL`: Your Neon **direct** connection string.
+     - `NODE_ENV`: `production` (injected automatically by Vercel).
+   - Deploy. Vercel automatically runs `postinstall: prisma generate` and `next build`.
 
 ---
 

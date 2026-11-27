@@ -1,10 +1,16 @@
 import { beforeAll, beforeEach, afterAll, describe, expect, it } from "vitest";
 
-// Point Prisma to the dedicated test database before importing app modules
+// Point Prisma strictly to the dedicated test database before importing app modules
 const testDbUrl =
   process.env.TEST_DATABASE_URL ??
   "postgresql://simran@localhost:5432/returndesk_test?schema=public";
+
+if (process.env.NODE_ENV === "production") {
+  throw new Error("SAFETY ABORT: Integration tests must never run in production environment!");
+}
+
 process.env.DATABASE_URL = testDbUrl;
+process.env.DIRECT_URL = testDbUrl;
 
 import { prisma } from "@/lib/db/prisma";
 import { GET as listRequestsHandler, POST as createRequestHandler } from "@/app/api/requests/route";
