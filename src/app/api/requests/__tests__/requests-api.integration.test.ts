@@ -516,6 +516,33 @@ describe("ReturnDesk API & PostgreSQL Integration Tests", () => {
         new Date(detail.data.notes[0].createdAt).getTime()
       ).toBeLessThanOrEqual(new Date(detail.data.notes[1].createdAt).getTime());
     });
+
+    it("database trigger blocks direct UPDATE or DELETE operations on notes", async () => {
+      const created = await createSampleRequest();
+      const id = created.body.data.id;
+
+      const noteRes = await createNoteHandler(
+        jsonRequest(`http://localhost/api/requests/${id}/notes`, "POST", {
+          content: "Immutable note test",
+        }),
+        { params: Promise.resolve({ id }) }
+      );
+      const noteId = (await noteRes.json()).data.id;
+
+      // Attempting direct SQL UPDATE must be blocked by PostgreSQL trigger
+      await expect(
+        prisma.$executeRawUnsafe(
+          `UPDATE "notes" SET "content" = 'Tampered' WHERE "id" = '${noteId}'::uuid;`
+        )
+      ).rejects.toThrow(/Notes are append-only/);
+
+      // Attempting direct SQL DELETE must be blocked by PostgreSQL trigger
+      await expect(
+        prisma.$executeRawUnsafe(
+          `DELETE FROM "notes" WHERE "id" = '${noteId}'::uuid;`
+        )
+      ).rejects.toThrow(/Notes are append-only/);
+    });
   });
 
   describe("Server-Side Search, Filtering, Sorting, Pagination & Stats", () => {

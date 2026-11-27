@@ -49,6 +49,8 @@ model ReturnRequest {
 
   notes Note[]
 
+  @@index([orderId], map: "idx_return_requests_order_id")
+  @@index([customerEmail], map: "idx_return_requests_customer_email")
   @@map("return_requests")
 }
 
