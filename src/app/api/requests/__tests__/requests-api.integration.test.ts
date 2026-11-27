@@ -198,7 +198,7 @@ describe("ReturnDesk API & PostgreSQL Integration Tests", () => {
       // Missing resolution
       const missingRes = await moveStatus(id, { status: "APPROVED" });
       expect(missingRes.status).toBe(400);
-      expect(missingRes.body.error.code).toBe("INVALID_RESOLUTION");
+      expect(missingRes.body.error.code).toBe("RESOLUTION_REQUIRED");
 
       // Refund without amount
       const refundNoAmt = await moveStatus(id, {
@@ -206,6 +206,7 @@ describe("ReturnDesk API & PostgreSQL Integration Tests", () => {
         resolution: "REFUND",
       });
       expect(refundNoAmt.status).toBe(400);
+      expect(refundNoAmt.body.error.code).toBe("REFUND_AMOUNT_REQUIRED");
 
       // Refund with zero
       const refundZero = await moveStatus(id, {
@@ -214,6 +215,7 @@ describe("ReturnDesk API & PostgreSQL Integration Tests", () => {
         refundAmount: 0,
       });
       expect(refundZero.status).toBe(400);
+      expect(refundZero.body.error.code).toBe("INVALID_REFUND_AMOUNT");
 
       // Replacement with refund amount fails
       const replacementWithAmt = await moveStatus(id, {
@@ -222,6 +224,7 @@ describe("ReturnDesk API & PostgreSQL Integration Tests", () => {
         refundAmount: 20,
       });
       expect(replacementWithAmt.status).toBe(400);
+      expect(replacementWithAmt.body.error.code).toBe("REFUND_AMOUNT_NOT_ALLOWED");
 
       // Store credit with refund amount fails
       const creditWithAmt = await moveStatus(id, {
@@ -230,6 +233,7 @@ describe("ReturnDesk API & PostgreSQL Integration Tests", () => {
         refundAmount: 15,
       });
       expect(creditWithAmt.status).toBe(400);
+      expect(creditWithAmt.body.error.code).toBe("REFUND_AMOUNT_NOT_ALLOWED");
 
       // Store credit with null refund succeeds
       const validCredit = await moveStatus(id, {
@@ -365,7 +369,7 @@ describe("ReturnDesk API & PostgreSQL Integration Tests", () => {
         { params: Promise.resolve({ id }) }
       );
       expect(editApproved.status).toBe(409);
-      expect((await editApproved.json()).error.code).toBe("REQUEST_LOCKED");
+      expect((await editApproved.json()).error.code).toBe("REQUEST_ALREADY_DECIDED");
 
       // Notes can still be added on APPROVED
       const noteApproved = await createNoteHandler(
@@ -385,7 +389,7 @@ describe("ReturnDesk API & PostgreSQL Integration Tests", () => {
         { params: Promise.resolve({ id }) }
       );
       expect(editCompleted.status).toBe(409);
-      expect((await editCompleted.json()).error.code).toBe("REQUEST_LOCKED");
+      expect((await editCompleted.json()).error.code).toBe("REQUEST_ALREADY_DECIDED");
 
       // Notes still allowed on COMPLETED
       const noteCompleted = await createNoteHandler(
@@ -412,7 +416,7 @@ describe("ReturnDesk API & PostgreSQL Integration Tests", () => {
         { params: Promise.resolve({ id: rejId }) }
       );
       expect(editRejected.status).toBe(409);
-      expect((await editRejected.json()).error.code).toBe("REQUEST_LOCKED");
+      expect((await editRejected.json()).error.code).toBe("REQUEST_ALREADY_DECIDED");
     });
 
     it("safely ignores protected fields (reference, status, id, createdAt) in PATCH and rejects empty update payload", async () => {
@@ -499,7 +503,7 @@ describe("ReturnDesk API & PostgreSQL Integration Tests", () => {
         { params: Promise.resolve({ id: reRaised.body.data.id }) }
       );
       expect(delReview.status).toBe(409);
-      expect((await delReview.json()).error.code).toBe("CANNOT_REMOVE_REQUEST");
+      expect((await delReview.json()).error.code).toBe("REMOVAL_NOT_ALLOWED");
 
       // APPROVED and COMPLETED cannot be removed
       await moveStatus(reRaised.body.data.id, {

@@ -69,7 +69,12 @@ Rules when `targetStatus === 'APPROVED'`:
 
 ### HTTP Response on Violation
 - **HTTP Status**: `400 Bad Request`
-- **Error Code**: `INVALID_RESOLUTION` (or `VALIDATION_ERROR` for malformed numeric types)
+- **Error Codes**:
+  - `RESOLUTION_REQUIRED`: Target status is `APPROVED` but `resolution` was omitted or null.
+  - `REFUND_AMOUNT_REQUIRED`: Resolution is `REFUND` but `refundAmount` was omitted or null.
+  - `INVALID_REFUND_AMOUNT`: `refundAmount` is not a positive number greater than zero.
+  - `REFUND_AMOUNT_NOT_ALLOWED`: Resolution is `REPLACEMENT` or `STORE_CREDIT` but `refundAmount` was provided.
+  - `INVALID_RESOLUTION`: Provided resolution is not permitted for the transition.
 
 ---
 
@@ -124,7 +129,7 @@ Once a return request has been decided—meaning its status is `APPROVED`, `REJE
 
 ### HTTP Response on Violation
 - **HTTP Status**: `409 Conflict`
-- **Error Code**: `REQUEST_LOCKED`
+- **Error Code**: `REQUEST_ALREADY_DECIDED` (legacy alias `REQUEST_LOCKED` supported)
 
 ---
 
@@ -150,7 +155,7 @@ Only requests in `OPEN` or `REJECTED` status may be removed. Requests in `IN_REV
 
 ### HTTP Response on Violation
 - **HTTP Status**: `409 Conflict` (for disallowed status) or `404 Not Found` (if missing or already removed)
-- **Error Code**: `CANNOT_REMOVE_REQUEST` (`409`) / `REQUEST_NOT_FOUND` (`404`)
+- **Error Code**: `REMOVAL_NOT_ALLOWED` (`409`, legacy alias `CANNOT_REMOVE_REQUEST` supported) / `REQUEST_NOT_FOUND` (`404`)
 
 ---
 
@@ -161,4 +166,13 @@ Internal notes provide an immutable audit trail on a return request. Notes can b
 
 ### Enforcement
 - **Backend**: Only `POST /api/requests/[id]/notes` exists; no `PATCH` or `DELETE` note endpoints are implemented.
-- **Database**: `notes.content` requires non-empty trimmed text (`CHECK (length(trim(content)) > 0)`), linked via `FOREIGN KEY (request_id) REFERENCES return_requests(id) ON DELETE RESTRICT`.
+- **Database**: `notes.content` requires non-empty trimmed text (`CHECK (length(trim(content)) > 0)`), linked via `FOREIGN KEY (request_id) REFERENCES return_requests(id) ON DELETE RESTRICT`. In addition, PostgreSQL trigger `trg_notes_immutable` intercepts and aborts any direct `UPDATE` or `DELETE` statements on the `notes` table.
+
+---
+
+## Concurrency & Race Condition Protections
+
+1. **Parallel Request Creation**: Handled via PostgreSQL database sequence `return_request_ref_seq` for monotonic reference generation (`RD-XXXXX`) without table-locking overhead, and partial unique index `idx_unique_live_order_item` enforcing single active request per order-item at PostgreSQL serialization level (returning `409 DUPLICATE_LIVE_REQUEST`).
+2. **Concurrent Edits vs Status Deciding**: Handled via atomic conditional updates (`updateMany` with `where: { id, status: { in: ['OPEN', 'IN_REVIEW'] }, removedAt: null }`). If an agent attempts to edit while another decides (approves/rejects) the request, the conditional update count is 0, triggering an instant verification re-read that throws `409 REQUEST_ALREADY_DECIDED`.
+3. **Concurrent Transition & Removal**: Handled via atomic conditional updates (`where: { id, status: expectedStatus, removedAt: null }`). If state changed in another concurrent transaction, the condition fails and returns `409 INVALID_STATUS_TRANSITION` or `409 REMOVAL_NOT_ALLOWED`.
+4. **Append-Only Immutability**: Protected at runtime by omitting update/delete note handlers and at database engine level via `trg_prevent_notes_mutation` PL/pgSQL trigger.

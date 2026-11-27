@@ -240,7 +240,7 @@ Validation errors (`400`) may also include field-level details in `error.details
 - **Error Responses**:
   - `400 INVALID_ID` / `400 VALIDATION_ERROR`: Invalid UUID or invalid/empty update payload.
   - `404 REQUEST_NOT_FOUND`: Request missing or soft-removed.
-  - `409 REQUEST_LOCKED`: Request is `APPROVED`, `REJECTED`, or `COMPLETED` (BR-04).
+  - `409 REQUEST_ALREADY_DECIDED`: Request is `APPROVED`, `REJECTED`, or `COMPLETED` (BR-04; legacy alias `REQUEST_LOCKED` supported).
   - `409 DUPLICATE_LIVE_REQUEST`: Updated `(orderId, itemId)` conflicts with another live request (BR-03).
 
 ---
@@ -262,7 +262,7 @@ Validation errors (`400`) may also include field-level details in `error.details
 - **Error Responses**:
   - `400 INVALID_ID`: Invalid UUID.
   - `404 REQUEST_NOT_FOUND`: Request missing or already removed.
-  - `409 CANNOT_REMOVE_REQUEST`: Request is `IN_REVIEW`, `APPROVED`, or `COMPLETED` (BR-05).
+  - `409 REMOVAL_NOT_ALLOWED`: Request is `IN_REVIEW`, `APPROVED`, or `COMPLETED` (BR-05; legacy alias `CANNOT_REMOVE_REQUEST` supported).
 
 ---
 
@@ -294,7 +294,11 @@ Validation errors (`400`) may also include field-level details in `error.details
 - **Success Response (`200`)**: Returns updated request object with `notes`.
 - **Error Responses**:
   - `400 INVALID_ID` / `400 VALIDATION_ERROR`: Invalid UUID or payload types.
-  - `400 INVALID_RESOLUTION`: Missing resolution for `APPROVED`, non-positive refund for `REFUND`, or non-null refund for `REPLACEMENT`/`STORE_CREDIT`.
+  - `400 RESOLUTION_REQUIRED`: Missing resolution when transitioning to `APPROVED`.
+  - `400 REFUND_AMOUNT_REQUIRED`: Resolution is `REFUND` but refund amount is omitted.
+  - `400 INVALID_REFUND_AMOUNT`: Refund amount is non-positive or invalid.
+  - `400 REFUND_AMOUNT_NOT_ALLOWED`: Refund amount supplied when resolution is `REPLACEMENT` or `STORE_CREDIT`.
+  - `400 INVALID_RESOLUTION`: Resolution supplied on non-approval transition.
   - `404 REQUEST_NOT_FOUND`: Request missing or soft-removed.
   - `409 INVALID_STATUS_TRANSITION`: Transition violates BR-01.
 

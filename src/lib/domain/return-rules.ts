@@ -141,21 +141,22 @@ export function validateApprovalResolution(
 
   if (!input.resolution) {
     throw new BadRequestError(
-      "INVALID_RESOLUTION",
+      "RESOLUTION_REQUIRED",
       "Approving a request requires a resolution of REFUND, REPLACEMENT, or STORE_CREDIT."
     );
   }
 
   if (input.resolution === "REFUND") {
-    if (
-      input.refundAmount === undefined ||
-      input.refundAmount === null ||
-      !Number.isFinite(input.refundAmount) ||
-      input.refundAmount <= 0
-    ) {
+    if (input.refundAmount === undefined || input.refundAmount === null) {
       throw new BadRequestError(
-        "INVALID_RESOLUTION",
-        "A positive refund amount greater than zero is required for REFUND approvals."
+        "REFUND_AMOUNT_REQUIRED",
+        "A refund amount is required when resolution is REFUND."
+      );
+    }
+    if (!Number.isFinite(input.refundAmount) || input.refundAmount <= 0) {
+      throw new BadRequestError(
+        "INVALID_REFUND_AMOUNT",
+        "Refund amount must be a positive number greater than zero."
       );
     }
     return {
@@ -166,7 +167,7 @@ export function validateApprovalResolution(
 
   if (input.refundAmount !== undefined && input.refundAmount !== null) {
     throw new BadRequestError(
-      "INVALID_RESOLUTION",
+      "REFUND_AMOUNT_NOT_ALLOWED",
       `Refund amount must be null when resolution is ${input.resolution}.`
     );
   }
@@ -183,7 +184,7 @@ export function validateApprovalResolution(
 export function assertEditable(status: RequestStatus): void {
   if (!EDITABLE_STATUSES.includes(status)) {
     throw new ConflictError(
-      "REQUEST_LOCKED",
+      "REQUEST_ALREADY_DECIDED",
       `Cannot edit customer or item details once a request is ${status}.`
     );
   }
@@ -195,7 +196,7 @@ export function assertEditable(status: RequestStatus): void {
 export function assertRemovable(status: RequestStatus): void {
   if (!REMOVABLE_STATUSES.includes(status)) {
     throw new ConflictError(
-      "CANNOT_REMOVE_REQUEST",
+      "REMOVAL_NOT_ALLOWED",
       `Requests in ${status} status cannot be removed from the desk. Only OPEN or REJECTED requests can be removed.`
     );
   }

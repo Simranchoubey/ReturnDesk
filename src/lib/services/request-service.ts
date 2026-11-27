@@ -4,7 +4,9 @@ import {
   assertEditable,
   assertRemovable,
   assertValidTransition,
+  EDITABLE_STATUSES,
   LIVE_STATUSES,
+  REMOVABLE_STATUSES,
   validateApprovalResolution,
 } from "@/lib/domain/return-rules";
 import { ConflictError, NotFoundError } from "@/lib/errors/app-error";
@@ -205,8 +207,12 @@ export async function updateReturnRequest(
         }
       }
 
-      return tx.returnRequest.update({
-        where: { id },
+      const updateResult = await tx.returnRequest.updateMany({
+        where: {
+          id,
+          status: { in: [...EDITABLE_STATUSES] },
+          removedAt: null,
+        },
         data: {
           ...(input.customerName !== undefined && {
             customerName: input.customerName,
@@ -223,6 +229,18 @@ export async function updateReturnRequest(
           ...(input.quantity !== undefined && { quantity: input.quantity }),
           ...(input.reason !== undefined && { reason: input.reason }),
         },
+      });
+
+      if (updateResult.count === 0) {
+        const recheck = await tx.returnRequest.findUnique({ where: { id } });
+        if (!recheck || recheck.removedAt !== null) {
+          throw new NotFoundError();
+        }
+        assertEditable(recheck.status);
+      }
+
+      return tx.returnRequest.findUniqueOrThrow({
+        where: { id },
         include: {
           notes: {
             orderBy: { createdAt: "asc" },
@@ -280,9 +298,25 @@ export async function transitionReturnRequestStatus(
           : null;
     }
 
-    return tx.returnRequest.update({
-      where: { id },
+    const updateResult = await tx.returnRequest.updateMany({
+      where: {
+        id,
+        status: existing.status,
+        removedAt: null,
+      },
       data,
+    });
+
+    if (updateResult.count === 0) {
+      const recheck = await tx.returnRequest.findUnique({ where: { id } });
+      if (!recheck || recheck.removedAt !== null) {
+        throw new NotFoundError();
+      }
+      assertValidTransition(recheck.status, input.status);
+    }
+
+    return tx.returnRequest.findUniqueOrThrow({
+      where: { id },
       include: {
         notes: {
           orderBy: { createdAt: "asc" },
@@ -308,11 +342,27 @@ export async function removeReturnRequest(
 
     assertRemovable(existing.status);
 
-    return tx.returnRequest.update({
-      where: { id },
+    const updateResult = await tx.returnRequest.updateMany({
+      where: {
+        id,
+        status: { in: [...REMOVABLE_STATUSES] },
+        removedAt: null,
+      },
       data: {
         removedAt: new Date(),
       },
+    });
+
+    if (updateResult.count === 0) {
+      const recheck = await tx.returnRequest.findUnique({ where: { id } });
+      if (!recheck || recheck.removedAt !== null) {
+        throw new NotFoundError();
+      }
+      assertRemovable(recheck.status);
+    }
+
+    return tx.returnRequest.findUniqueOrThrow({
+      where: { id },
       select: {
         id: true,
         reference: true,

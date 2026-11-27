@@ -45,48 +45,68 @@ describe("return-rules domain logic", () => {
       ] as const;
 
       for (const [from, to] of illegalPairs) {
-        expect(() => assertValidTransition(from, to)).toThrowError(
-          ConflictError
-        );
+        try {
+          assertValidTransition(from, to);
+          expect.unreachable("Should have thrown ConflictError");
+        } catch (err) {
+          expect(err).toBeInstanceOf(ConflictError);
+          expect((err as ConflictError).code).toBe("INVALID_STATUS_TRANSITION");
+        }
       }
     });
   });
 
   describe("BR-02: Approval resolution validation", () => {
     it("requires resolution when targetStatus is APPROVED", () => {
-      expect(() =>
+      try {
         validateApprovalResolution({
           targetStatus: "APPROVED",
           resolution: null,
           refundAmount: null,
-        })
-      ).toThrowError(BadRequestError);
+        });
+        expect.unreachable("Should have thrown");
+      } catch (err) {
+        expect(err).toBeInstanceOf(BadRequestError);
+        expect((err as BadRequestError).code).toBe("RESOLUTION_REQUIRED");
+      }
     });
 
     it("requires positive refundAmount when resolution is REFUND", () => {
-      expect(() =>
+      try {
         validateApprovalResolution({
           targetStatus: "APPROVED",
           resolution: "REFUND",
           refundAmount: null,
-        })
-      ).toThrowError(BadRequestError);
+        });
+        expect.unreachable("Should have thrown");
+      } catch (err) {
+        expect(err).toBeInstanceOf(BadRequestError);
+        expect((err as BadRequestError).code).toBe("REFUND_AMOUNT_REQUIRED");
+      }
 
-      expect(() =>
+      try {
         validateApprovalResolution({
           targetStatus: "APPROVED",
           resolution: "REFUND",
           refundAmount: 0,
-        })
-      ).toThrowError(BadRequestError);
+        });
+        expect.unreachable("Should have thrown");
+      } catch (err) {
+        expect(err).toBeInstanceOf(BadRequestError);
+        expect((err as BadRequestError).code).toBe("INVALID_REFUND_AMOUNT");
+      }
 
-      expect(() =>
+      try {
         validateApprovalResolution({
           targetStatus: "APPROVED",
           resolution: "REFUND",
           refundAmount: -12.5,
-        })
-      ).toThrowError(BadRequestError);
+        });
+        expect.unreachable("Should have thrown");
+      } catch (err) {
+        expect(err).toBeInstanceOf(BadRequestError);
+        expect((err as BadRequestError).code).toBe("INVALID_REFUND_AMOUNT");
+      }
 
       expect(
         validateApprovalResolution({
@@ -101,21 +121,29 @@ describe("return-rules domain logic", () => {
     });
 
     it("requires null refundAmount for REPLACEMENT and STORE_CREDIT", () => {
-      expect(() =>
+      try {
         validateApprovalResolution({
           targetStatus: "APPROVED",
           resolution: "REPLACEMENT",
           refundAmount: 10,
-        })
-      ).toThrowError(BadRequestError);
+        });
+        expect.unreachable("Should have thrown");
+      } catch (err) {
+        expect(err).toBeInstanceOf(BadRequestError);
+        expect((err as BadRequestError).code).toBe("REFUND_AMOUNT_NOT_ALLOWED");
+      }
 
-      expect(() =>
+      try {
         validateApprovalResolution({
           targetStatus: "APPROVED",
           resolution: "STORE_CREDIT",
           refundAmount: 0,
-        })
-      ).toThrowError(BadRequestError);
+        });
+        expect.unreachable("Should have thrown");
+      } catch (err) {
+        expect(err).toBeInstanceOf(BadRequestError);
+        expect((err as BadRequestError).code).toBe("REFUND_AMOUNT_NOT_ALLOWED");
+      }
 
       expect(
         validateApprovalResolution({
@@ -144,17 +172,31 @@ describe("return-rules domain logic", () => {
     it("allows editing only in OPEN and IN_REVIEW", () => {
       expect(() => assertEditable("OPEN")).not.toThrow();
       expect(() => assertEditable("IN_REVIEW")).not.toThrow();
-      expect(() => assertEditable("APPROVED")).toThrowError(ConflictError);
-      expect(() => assertEditable("REJECTED")).toThrowError(ConflictError);
-      expect(() => assertEditable("COMPLETED")).toThrowError(ConflictError);
+
+      for (const locked of ["APPROVED", "REJECTED", "COMPLETED"] as const) {
+        try {
+          assertEditable(locked);
+          expect.unreachable("Should have thrown");
+        } catch (err) {
+          expect(err).toBeInstanceOf(ConflictError);
+          expect((err as ConflictError).code).toBe("REQUEST_ALREADY_DECIDED");
+        }
+      }
     });
 
     it("allows removing only in OPEN and REJECTED", () => {
       expect(() => assertRemovable("OPEN")).not.toThrow();
       expect(() => assertRemovable("REJECTED")).not.toThrow();
-      expect(() => assertRemovable("IN_REVIEW")).toThrowError(ConflictError);
-      expect(() => assertRemovable("APPROVED")).toThrowError(ConflictError);
-      expect(() => assertRemovable("COMPLETED")).toThrowError(ConflictError);
+
+      for (const nonRemovable of ["IN_REVIEW", "APPROVED", "COMPLETED"] as const) {
+        try {
+          assertRemovable(nonRemovable);
+          expect.unreachable("Should have thrown");
+        } catch (err) {
+          expect(err).toBeInstanceOf(ConflictError);
+          expect((err as ConflictError).code).toBe("REMOVAL_NOT_ALLOWED");
+        }
+      }
     });
 
     it("computes accurate legal UI actions per status", () => {
