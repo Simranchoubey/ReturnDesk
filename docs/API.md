@@ -148,34 +148,114 @@ Validation errors (`400`) may also include field-level details in `error.details
 
 ### 4. List Return Requests
 - **Method & URL**: `GET /api/requests`
-- **Purpose**: Server-side search, filtering, sorting, and pagination over active (`removedAt IS NULL`) requests.
-- **Query Parameters**:
-  - `search` (string, optional): Case-insensitive substring match across `customerName`, `customerEmail`, `orderId`, and `reference`.
-  - `status` (enum, optional): `OPEN` | `IN_REVIEW` | `APPROVED` | `REJECTED` | `COMPLETED`.
-  - `reason` (enum, optional): `DAMAGED` | `WRONG_ITEM` | `SIZE_ISSUE` | `NOT_AS_DESCRIBED` | `CHANGED_MIND`.
-  - `sortBy` (enum, optional, default `createdAt`): Allowlisted fields: `createdAt` | `updatedAt` | `reference` | `status`.
-  - `sortOrder` (enum, optional, default `desc`): `asc` | `desc` (case-insensitive).
-  - `page` (integer, optional, default `1`, min `1`).
-  - `limit` (integer, optional, default `10`, min `1`, max `100`).
-- **Success Response (`200`)**:
+- **Purpose**: High-performance server-side search, filtering, sorting, and pagination over active (`removedAt IS NULL`) requests.
+- **Architectural Guarantee**: All filtering, searching, sorting, and pagination execute strictly inside PostgreSQL on the server before transmitting page slices to the client. The browser/React layer never downloads unfiltered datasets, never performs in-memory slicing, and never executes pagination logic.
+
+#### Query Parameters
+
+| Parameter | Type | Required | Default | Allowed Values / Validation Rules | Description |
+| --- | --- | --- | --- | --- | --- |
+| `search` | `string` | No | `undefined` | 1 to 150 chars (trimmed) | Substring search matched case-insensitively across `customerName`, `customerEmail`, `orderId`, and `reference`. Accelerated via GIN `pg_trgm` indexes. |
+| `status` | `enum` | No | `undefined` | `OPEN`, `IN_REVIEW`, `APPROVED`, `REJECTED`, `COMPLETED` | Strict equality filter on request status. |
+| `reason` | `enum` | No | `undefined` | `DAMAGED`, `WRONG_ITEM`, `SIZE_ISSUE`, `NOT_AS_DESCRIBED`, `CHANGED_MIND` | Strict equality filter on return reason. |
+| `sortBy` | `enum` | No | `createdAt` | `createdAt`, `updatedAt`, `reference`, `status` | Strict allowlist of sortable database columns. Unlisted fields return HTTP 400. |
+| `sortOrder` | `enum` | No | `desc` | `asc`, `desc` (case-insensitive) | Direction of sort. Secondary tie-breaker `id` is automatically applied in the same direction to guarantee stable pagination. |
+| `page` | `integer` | No | `1` | Positive whole number $\ge 1$ | Current pagination page index (1-based). Out-of-range values return HTTP 400. |
+| `limit` | `integer` | No | `10` | Whole number between $1$ and $100$ | Number of records returned per page. Out-of-range values return HTTP 400. |
+
+#### Combined Query Example
+
+All search, filter, sort, and pagination parameters compose seamlessly into a single database execution:
+
+```http
+GET /api/requests?search=Rahul&status=OPEN&reason=DAMAGED&sortBy=createdAt&sortOrder=desc&page=1&limit=10
+```
+
+#### Success Response (`200 OK`)
+
+```json
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "id": "e8a9394f-129b-449e-b851-92dca2718e0a",
+        "reference": "RD-00001",
+        "customerName": "Rahul Verma",
+        "customerEmail": "rahul.verma@example.com",
+        "customerPhone": "+1-555-0142",
+        "orderId": "ORD-1024",
+        "itemId": "SKU-ERG-01",
+        "itemName": "Ergonomic Footrest",
+        "quantity": 1,
+        "reason": "DAMAGED",
+        "status": "OPEN",
+        "resolution": null,
+        "refundAmount": null,
+        "createdAt": "2026-11-27T10:15:00.000Z",
+        "updatedAt": "2026-11-27T10:15:00.000Z"
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "limit": 10,
+      "total": 1,
+      "totalPages": 1,
+      "hasNextPage": false,
+      "hasPrevPage": false,
+      "currentPage": 1,
+      "pageSize": 10,
+      "totalMatchingRecords": 1
+    }
+  }
+}
+```
+
+#### Empty Results Handling (`200 OK`)
+When no records match the given criteria, the API returns HTTP 200 with an empty array and valid pagination metadata:
+```json
+{
+  "success": true,
+  "data": {
+    "items": [],
+    "pagination": {
+      "page": 1,
+      "limit": 10,
+      "total": 0,
+      "totalPages": 1,
+      "hasNextPage": false,
+      "hasPrevPage": false,
+      "currentPage": 1,
+      "pageSize": 10,
+      "totalMatchingRecords": 0
+    }
+  }
+}
+```
+
+#### Server-Side Invariants & Guarantees
+1. **Soft-Deleted Exclusion**: Soft-deleted records (`removedAt IS NOT NULL`) are unconditionally filtered out in PostgreSQL. They never appear in `items`, nor do they increment `total` / `totalMatchingRecords`.
+2. **Filters Before Pagination**: WHERE conditions (`removedAt IS NULL`, status, reason, search OR terms) are applied before `LIMIT` and `OFFSET`. The total count reflects only records satisfying all filters.
+3. **Stable Sorting**: When sorting on non-unique fields (`status`, `createdAt`, `updatedAt`), a secondary unique key `id` is appended to the ORDER BY clause. This eliminates non-deterministic ordering and ensures consistent pagination without record duplication or omission across page boundaries.
+4. **SQL Injection Safety**: Dynamic sort fields are strictly checked against a compiled allowlist enum before passing to Prisma query builders. Search strings and filter values are passed exclusively as parameterized placeholders (`$1, $2, ...`), preventing SQL injection.
+5. **Boundary Validation**: Negative, fractional, non-numeric, or zero `page`/`limit` values are rejected immediately with HTTP `400 VALIDATION_ERROR`.
+
+#### Error Responses
+- `400 VALIDATION_ERROR`: Invalid parameter values:
   ```json
   {
-    "success": true,
-    "data": {
-      "items": [ ... ],
-      "pagination": {
-        "page": 1,
-        "limit": 10,
-        "total": 32,
-        "totalPages": 4,
-        "hasNextPage": true,
-        "hasPrevPage": false
+    "success": false,
+    "error": {
+      "code": "VALIDATION_ERROR",
+      "message": "Request validation failed.",
+      "details": {
+        "sortBy": ["Unsupported sort field."],
+        "page": ["Page must be at least 1."],
+        "limit": ["Limit must be at most 100."]
       }
     }
   }
   ```
-- **Error Responses**:
-  - `400 VALIDATION_ERROR`: Unrecognized `status`, `reason`, `sortBy`, `sortOrder`, or out-of-range `page`/`limit`.
 
 ---
 

@@ -214,17 +214,22 @@ Any direct SQL `UPDATE` or `DELETE` attempt against `notes` is rejected immediat
 
 ## 8. Indexing Strategy
 
-| Index Name | Target Columns / Filter | Access Pattern Optimized |
-| --- | --- | --- |
-| `return_requests_reference_key` | `reference` (UNIQUE) | Single-record lookup by human-readable reference. |
-| `idx_unique_live_order_item` | `(order_id, item_id)` WHERE active live | BR-03 atomicity & live uniqueness validation. |
-| `idx_return_requests_order_id` | `order_id` | Filter and search by order reference. |
-| `idx_return_requests_customer_email` | `customer_email` | Customer contact lookup. |
-| `idx_return_requests_active_created` | `created_at DESC` WHERE `removed_at IS NULL` | Default active desk listing and pagination. |
-| `idx_return_requests_active_status_created` | `status, created_at DESC` WHERE active | Status filtering and dashboard status aggregation. |
-| `idx_return_requests_active_reason_created` | `reason, created_at DESC` WHERE active | Reason filtering dropdown. |
-| `idx_return_requests_active_updated` | `updated_at DESC` WHERE active | Sorting desk by recently updated timestamp. |
-| `idx_notes_request_created` | `request_id, created_at ASC` | Chronological note stream rendering on request detail. |
+| Index Name | Type / Ops | Target Columns / Filter | Access Pattern Optimized |
+| --- | --- | --- | --- |
+| `return_requests_reference_key` | B-tree | `reference` (UNIQUE) | Single-record lookup and stable sorting by human-readable reference. |
+| `idx_unique_live_order_item` | B-tree (Partial) | `(order_id, item_id)` WHERE active live | BR-03 atomicity & live uniqueness validation. |
+| `idx_return_requests_order_id` | B-tree | `order_id` | Exact-match lookup on order reference. |
+| `idx_return_requests_customer_email` | B-tree | `customer_email` | Exact-match customer contact lookup. |
+| `idx_return_requests_active_created` | B-tree (Partial) | `created_at DESC` WHERE `removed_at IS NULL` | Default active desk listing and pagination. |
+| `idx_return_requests_active_status_created` | B-tree (Partial) | `status, created_at DESC` WHERE active | Status filtering and dashboard status aggregation. |
+| `idx_return_requests_active_reason_created` | B-tree (Partial) | `reason, created_at DESC` WHERE active | Reason filtering dropdown. |
+| `idx_return_requests_active_status_reason_created` | B-tree (Partial) | `status, reason, created_at DESC` WHERE active | Combined status + reason filtering with chronological sorting. |
+| `idx_return_requests_active_updated` | B-tree (Partial) | `updated_at DESC` WHERE active | Sorting desk by recently updated timestamp. |
+| `idx_return_requests_name_trgm` | GIN (`gin_trgm_ops`) | `customer_name` | Case-insensitive substring matching (`ILIKE '%term%'`) on customer name. |
+| `idx_return_requests_email_trgm` | GIN (`gin_trgm_ops`) | `customer_email` | Case-insensitive substring matching (`ILIKE '%term%'`) on customer email. |
+| `idx_return_requests_order_trgm` | GIN (`gin_trgm_ops`) | `order_id` | Substring search on partial order numbers. |
+| `idx_return_requests_ref_trgm` | GIN (`gin_trgm_ops`) | `reference` | Substring search on partial human-readable references. |
+| `idx_notes_request_created` | B-tree | `request_id, created_at ASC` | Chronological note stream rendering on request detail. |
 
 ---
 
@@ -235,10 +240,14 @@ Any direct SQL `UPDATE` or `DELETE` attempt against `notes` is rejected immediat
    - Sequence creation `return_request_ref_seq`.
    - Check constraints: `chk_return_requests_quantity_positive`, `chk_return_requests_non_empty_fields`, `chk_return_requests_resolution_consistency`, `chk_return_requests_soft_delete_status`, `chk_notes_content_non_empty`.
    - Partial unique index: `idx_unique_live_order_item`.
-   - Active desk listing partial indexes.
+   - Active desk listing partial indexes: `idx_return_requests_active_created`, `idx_return_requests_active_status_created`, `idx_return_requests_active_reason_created`, `idx_return_requests_active_updated`.
 2. **`20261127084714_notes_immutability_and_lookup_indexes`**:
    - Secondary lookup indexes: `idx_return_requests_order_id`, `idx_return_requests_customer_email`.
    - Trigger `trg_notes_immutable` and trigger function `trg_prevent_notes_mutation` enforcing notes immutability.
+3. **`20261127094500_trgm_search_and_query_optimization`**:
+   - Extension installation: `CREATE EXTENSION IF NOT EXISTS pg_trgm`.
+   - GIN Trigram indexes for substring search acceleration: `idx_return_requests_name_trgm`, `idx_return_requests_email_trgm`, `idx_return_requests_order_trgm`, `idx_return_requests_ref_trgm`.
+   - Partial composite filter index: `idx_return_requests_active_status_reason_created`.
 
 ---
 
@@ -250,3 +259,102 @@ All database constraints and triggers are verified through automated Vitest test
 - `idx_unique_live_order_item`: verified under concurrent requests.
 - `trg_notes_immutable`: verified (`UPDATE` and `DELETE` on `notes` throw PostgreSQL exceptions).
 - `chk_return_requests_soft_delete_status`: verified (removing `IN_REVIEW`/`APPROVED`/`COMPLETED` rejected).
+- Trigram GIN indexes and composite filter indexes: verified with server-side search, filtering, and stable pagination integration tests.
+
+---
+
+## 11. Query Behavior, Execution Plans & PostgreSQL Performance Analysis
+
+### 11.1 Combined Query Execution Flow
+
+When a client executes a combined listing query such as:
+```http
+GET /api/requests?search=Rahul&status=OPEN&reason=DAMAGED&sortBy=createdAt&sortOrder=desc&page=1&limit=10
+```
+
+The server generates two coordinated PostgreSQL queries inside a concurrent `Promise.all`:
+1. **Row Fetch Query (`findMany`)**:
+   ```sql
+   SELECT "id", "reference", "customer_name", "customer_email", "customer_phone",
+          "order_id", "item_id", "item_name", "quantity", "reason", "status",
+          "resolution", "refund_amount", "created_at", "updated_at"
+   FROM "return_requests"
+   WHERE "removed_at" IS NULL
+     AND "status" = $1
+     AND "reason" = $2
+     AND (
+       "customer_name" ILIKE $3
+       OR "customer_email" ILIKE $3
+       OR "order_id" ILIKE $3
+       OR "reference" ILIKE $3
+     )
+   ORDER BY "created_at" DESC, "id" DESC
+   LIMIT $4 OFFSET $5;
+   ```
+   *Bound parameters*: `$1 = 'OPEN'`, `$2 = 'DAMAGED'`, `$3 = '%Rahul%'`, `$4 = 10`, `$5 = 0`.
+
+2. **Matching Total Count Query (`count`)**:
+   ```sql
+   SELECT COUNT(*)::int AS count
+   FROM "return_requests"
+   WHERE "removed_at" IS NULL
+     AND "status" = $1
+     AND "reason" = $2
+     AND (
+       "customer_name" ILIKE $3
+       OR "customer_email" ILIKE $3
+       OR "order_id" ILIKE $3
+       OR "reference" ILIKE $3
+     );
+   ```
+
+### 11.2 PostgreSQL EXPLAIN (ANALYZE, BUFFERS) Plan
+
+Inspecting the query plan via `EXPLAIN (ANALYZE, BUFFERS)` reveals how PostgreSQL executes this query:
+
+```text
+Limit  (cost=8.17..8.21 rows=2 width=78) (actual time=0.305..0.306 rows=1 loops=1)
+  Buffers: shared hit=10 read=1
+  ->  Incremental Sort  (cost=8.17..8.21 rows=2 width=78) (actual time=0.304..0.305 rows=1 loops=1)
+        Sort Key: created_at DESC, id DESC
+        Presorted Key: created_at
+        Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+        Buffers: shared hit=10 read=1
+        ->  Index Scan using idx_return_requests_active_status_reason_created on return_requests  (cost=0.13..8.16 rows=1 width=78) (actual time=0.261..0.262 rows=1 loops=1)
+              Index Cond: ((status = 'OPEN'::"RequestStatus") AND (reason = 'DAMAGED'::"ReturnReason"))
+              Filter: (((customer_name)::text ~~* '%Rahul%'::text) OR ((customer_email)::text ~~* '%Rahul%'::text) OR ((order_id)::text ~~* '%Rahul%'::text) OR ((reference)::text ~~* '%Rahul%'::text))
+              Buffers: shared hit=1 read=1
+Planning Time: 5.568 ms
+Execution Time: 0.347 ms
+```
+
+#### Key Query Plan Observations:
+1. **Targeted Index Scan**: The PostgreSQL optimizer leverages the composite index `idx_return_requests_active_status_reason_created`. Because `removed_at IS NULL` is built into the index predicate, soft-deleted rows are pruned before reading table heap blocks.
+2. **Presorted Keys via Incremental Sort**: Because the composite index physically stores rows ordered by `created_at DESC`, PostgreSQL avoids an expensive full-table sort. It performs an **Incremental Sort** solely on the unique tie-breaker `id DESC` for the matching rows within the same timestamp, keeping memory consumption minimal (25 kB).
+3. **Execution Latency**: Total query execution time is **0.347 ms**, with zero disk buffer spill.
+
+---
+
+## 12. Honest Performance Trade-Offs Analysis
+
+As PostgreSQL performance engineers, every architectural choice involves explicit trade-offs. The table and sections below outline these decisions honestly:
+
+| Architectural Choice | Advantages | Honest Performance Trade-Off / Cost | Mitigation Applied |
+| --- | --- | --- | --- |
+| **GIN Trigram Indexes (`pg_trgm`)** | Accelerates arbitrary substring searches (`%term%`) from $O(N)$ full table scans to $O(\log N)$ bitmap index scans. | Increased write amplification on `INSERT` / `UPDATE` and higher index storage footprint on disk. | Limited strictly to primary searchable columns (`customer_name`, `customer_email`, `order_id`, `reference`). |
+| **Partial Indexes (`WHERE removed_at IS NULL`)** | Drastically reduces B-tree index size and memory footprint in `shared_buffers`; prunes soft-deleted records at index scan time. | Queries searching historic or soft-removed records cannot use these partial indexes. | Historic audit lookups target dedicated primary keys or specific administrative reporting jobs rather than live desk queries. |
+| **Offset / Limit Pagination** | Supports intuitive random page jumps (`Page 1`, `Page 2`, `Page 5`) and total page count calculation for desk operators. | High offsets (`OFFSET 100000`) force PostgreSQL to scan and discard preceding rows. | Page size is capped at $1 \le \text{limit} \le 100$. Active desks naturally contain a bounded working set of open/active items. |
+| **Independent `count()` Query vs `COUNT(*) OVER()`** | Allows the `findMany` query to leverage `LIMIT` short-circuiting in PostgreSQL without forcing a full scan of all matching rows. | Requires two roundtrips (or two parallel statements) against the database engine. | Executed concurrently via `Promise.all` over connection pools, avoiding serial latency. |
+| **Secondary Tie-Breaker Key (`id DESC`)** | Guarantees deterministic total order and eliminates "pagination jitter" (records appearing on multiple pages or being skipped). | If the index does not include `id`, PostgreSQL performs an incremental sort step. | Presorted index prefix (`created_at DESC`) ensures the incremental sort operates only on small micro-batches with negligible CPU overhead. |
+
+### 12.1 GIN Trigram vs B-tree for Substring Search
+Standard B-tree indexes support only left-anchored prefix matching (`ILIKE 'term%'` with `text_pattern_ops`). When users search for middle or trailing tokens (such as `sharma` in `Rahul Sharma` or `1001` in `ORD-IN-1001`), standard B-tree indexes are bypassed, forcing PostgreSQL to perform sequential table scans.
+By enabling `pg_trgm` and adding GIN indexes with `gin_trgm_ops`, PostgreSQL decomposes text into 3-character shingles (trigrams). A search for `Rahul` indexes `  r`, ` ra`, `rah`, `ahu`, `hul`, `ul `, `l  `. While this introduces index maintenance overhead on row creation, it protects production databases from CPU spikes and I/O saturation during peak search traffic.
+
+### 12.2 Offset/Limit vs Keyset (Cursor-Based) Pagination
+Keyset pagination (`WHERE (created_at, id) < ($last_created, $last_id) LIMIT 10`) eliminates offset scanning costs entirely, making it $O(1)$ regardless of depth. However, keyset pagination cannot provide:
+1. Total matching records count (`totalMatchingRecords`).
+2. Total page calculation (`totalPages`).
+3. Direct jumps to arbitrary page numbers (e.g. jumping directly from page 1 to page 4).
+
+For customer support desk interfaces, operators require exact page counts and direct navigation. Because ReturnDesk separates active requests (`removed_at IS NULL`) from completed/archived requests via partial indexes, active desk table size remains bounded, making Offset/Limit with indexed ordering the optimal ergonomic and performance choice.
