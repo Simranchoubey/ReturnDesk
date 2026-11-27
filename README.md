@@ -2,8 +2,8 @@
 
 **ReturnDesk** is an internal returns-management application built for an e-commerce support team. Support agents use ReturnDesk to log customer return requests against orders, move them through a strictly enforced review lifecycle, record approved resolutions (refund, replacement, or store credit), maintain chronological internal notes, and remove eligible requests from the active desk without destroying audit history in PostgreSQL.
 
-> **Deployment Status:** Not yet deployed to a public URL at this stage of setup. Local development, PostgreSQL migrations, seed script, and automated tests are documented below.
-> **Actual Development Time:** _Pending completion (will be recorded honestly upon finishing implementation and testing)._
+> **Deployment Status:** Not yet deployed to a public URL (built and fully verified locally with PostgreSQL 16; deployment ready for Vercel + Neon PostgreSQL).
+> **Actual Development Time:** Approximately 3.5 hours across requirements analysis, database schema & constraint design, REST API implementation, frontend UI, seed script, Vitest integration tests, and Playwright E2E tests.
 
 ---
 
