@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import type { ResolutionType } from "@prisma/client";
-import { X } from "lucide-react";
-import { ErrorBanner } from "@/components/ui/ErrorBanner";
+import { Modal } from "@/components/ui/Modal";
+import { Button } from "@/components/ui/Button";
+import { FormField, Input, Select } from "@/components/ui/FormField";
+import { ErrorState } from "@/components/ui/ErrorState";
 import { RESOLUTION_LABELS, RESOLUTION_TYPES } from "@/lib/domain/return-rules";
 
 interface ApprovalModalProps {
@@ -31,8 +33,6 @@ export function ApprovalModal({
   const [resolution, setResolution] = useState<ResolutionType>("REFUND");
   const [refundAmountInput, setRefundAmountInput] = useState<string>("");
   const [localError, setLocalError] = useState<string | null>(null);
-
-  if (!open) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -63,130 +63,90 @@ export function ApprovalModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="approval-modal-title"
+    <Modal
+      open={open}
+      onClose={onCancel}
+      title={`Approve Request ${reference}`}
+      description="Select the resolution outcome. Customer and item details will lock permanently once approved (BR-04)."
+      maxWidth="md"
     >
-      <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h2
-              id="approval-modal-title"
-              className="text-base font-semibold text-slate-900"
-            >
-              Approve Request {reference}
-            </h2>
-            <p className="mt-1 text-xs text-slate-500">
-              Select a resolution. Customer and item details will lock once approved.
-            </p>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {(error || localError) && (
+          <ErrorState error={error ?? localError} title="Approval Validation Error" />
+        )}
+
+        <FormField label="Resolution Type" htmlFor="resolution-type" required>
+          <Select
+            id="resolution-type"
+            value={resolution}
+            onChange={(e) => {
+              onClearError();
+              setLocalError(null);
+              const nextRes = e.target.value as ResolutionType;
+              setResolution(nextRes);
+              if (nextRes !== "REFUND") {
+                setRefundAmountInput("");
+              }
+            }}
+          >
+            {RESOLUTION_TYPES.map((type) => (
+              <option key={type} value={type}>
+                {RESOLUTION_LABELS[type]}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+
+        {resolution === "REFUND" ? (
+          <FormField
+            label="Refund Amount (USD)"
+            htmlFor="refund-amount"
+            required
+            hint="Strictly positive value (> 0)"
+            error={localError ?? undefined}
+          >
+            <Input
+              id="refund-amount"
+              type="number"
+              step="0.01"
+              min="0.01"
+              required
+              value={refundAmountInput}
+              onChange={(e) => {
+                onClearError();
+                setLocalError(null);
+                setRefundAmountInput(e.target.value);
+              }}
+              placeholder="e.g. 59.99"
+              autoFocus
+            />
+          </FormField>
+        ) : (
+          <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600 leading-normal border border-slate-200">
+            Resolution <strong>{RESOLUTION_LABELS[resolution]}</strong> does not issue a cash refund. The refund amount will be set to NULL (BR-02).
           </div>
-          <button
+        )}
+
+        <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-100">
+          <Button
             type="button"
+            variant="secondary"
+            size="sm"
             onClick={onCancel}
             disabled={isSubmitting}
-            aria-label="Close approval modal"
-            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 disabled:opacity-50"
           >
-            <X className="h-4 w-4" />
-          </button>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            size="sm"
+            loading={isSubmitting}
+          >
+            Confirm Approval
+          </Button>
         </div>
-
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          {(error || localError) && (
-            <ErrorBanner error={error ?? localError} />
-          )}
-
-          <fieldset>
-            <legend className="text-sm font-medium text-slate-700">
-              Resolution Type
-            </legend>
-            <div className="mt-2 grid grid-cols-1 gap-2">
-              {RESOLUTION_TYPES.map((type) => {
-                const selected = resolution === type;
-                return (
-                  <label
-                    key={type}
-                    className={`flex cursor-pointer items-center justify-between rounded-lg border px-3.5 py-2.5 text-sm transition-colors ${
-                      selected
-                        ? "border-slate-900 bg-slate-50 font-medium text-slate-900"
-                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <input
-                        type="radio"
-                        name="resolution"
-                        value={type}
-                        checked={selected}
-                        onChange={() => {
-                          setResolution(type);
-                          setLocalError(null);
-                          onClearError();
-                        }}
-                        className="h-4 w-4 accent-slate-900"
-                      />
-                      {RESOLUTION_LABELS[type]}
-                    </span>
-                    <span className="text-xs text-slate-400">
-                      {type === "REFUND" ? "Amount required" : "No refund amount"}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-          </fieldset>
-
-          {resolution === "REFUND" && (
-            <div>
-              <label
-                htmlFor="refund-amount-input"
-                className="block text-sm font-medium text-slate-700"
-              >
-                Refund Amount (USD) <span className="text-rose-600">*</span>
-              </label>
-              <div className="relative mt-1.5">
-                <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-slate-500">
-                  $
-                </span>
-                <input
-                  id="refund-amount-input"
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  required
-                  value={refundAmountInput}
-                  onChange={(e) => {
-                    setRefundAmountInput(e.target.value);
-                    setLocalError(null);
-                  }}
-                  placeholder="0.00"
-                  className="h-10 w-full rounded-lg border border-slate-300 bg-white pr-3 pl-7 text-sm text-slate-900 focus:border-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none"
-                />
-              </div>
-            </div>
-          )}
-
-          <div className="mt-6 flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
-            <button
-              type="button"
-              onClick={onCancel}
-              disabled={isSubmitting}
-              className="inline-flex h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="inline-flex h-10 items-center justify-center rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
-            >
-              {isSubmitting ? "Approving..." : "Confirm Approval"}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+      </form>
+    </Modal>
   );
 }

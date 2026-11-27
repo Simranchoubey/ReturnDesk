@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import type { ReturnReason } from "@prisma/client";
-import { X } from "lucide-react";
-import { ErrorBanner } from "@/components/ui/ErrorBanner";
+import { Modal } from "@/components/ui/Modal";
+import { Button } from "@/components/ui/Button";
+import { FormField, Input, Select } from "@/components/ui/FormField";
+import { ErrorState } from "@/components/ui/ErrorState";
 import { REASON_LABELS, RETURN_REASONS } from "@/lib/domain/return-rules";
 import type { ReturnRequestDetailDto } from "@/lib/types/return-request";
 
@@ -48,8 +50,6 @@ export function EditRequestModal({
     reason: request.reason,
   });
 
-  if (!open) return null;
-
   const handleClose = () => {
     onClearError();
     onCancel();
@@ -65,172 +65,108 @@ export function EditRequestModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="edit-modal-title"
+    <Modal
+      open={open}
+      onClose={handleClose}
+      title={`Edit Request ${request.reference}`}
+      description="Only unlocked requests (Open or In Review) can have customer and product details modified (BR-04)."
+      maxWidth="lg"
     >
-      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h2
-              id="edit-modal-title"
-              className="text-base font-semibold text-slate-900"
-            >
-              Edit Request {request.reference}
-            </h2>
-            <p className="mt-1 text-xs text-slate-500">
-              Only unlocked requests (Open or In Review) can have details modified.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleClose}
-            disabled={isSubmitting}
-            aria-label="Close edit modal"
-            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 disabled:opacity-50"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {error ? <ErrorState error={error} title="Update error" /> : null}
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          {error ? <ErrorBanner error={error} /> : null}
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="sm:col-span-2">
-              <label
-                htmlFor="edit-customer-name"
-                className="block text-sm font-medium text-slate-700"
-              >
-                Customer Name
-              </label>
-              <input
-                id="edit-customer-name"
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <FormField label="Customer Name" htmlFor="edit-name" required>
+              <Input
+                id="edit-name"
                 type="text"
                 required
                 value={form.customerName}
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, customerName: e.target.value }))
                 }
-                className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm focus:border-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none"
               />
-            </div>
+            </FormField>
+          </div>
 
-            <div>
-              <label
-                htmlFor="edit-customer-email"
-                className="block text-sm font-medium text-slate-700"
-              >
-                Customer Email
-              </label>
-              <input
-                id="edit-customer-email"
+          <div>
+            <FormField label="Customer Email" htmlFor="edit-email" required>
+              <Input
+                id="edit-email"
                 type="email"
                 required
                 value={form.customerEmail}
                 onChange={(e) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    customerEmail: e.target.value,
-                  }))
+                  setForm((prev) => ({ ...prev, customerEmail: e.target.value }))
                 }
-                className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm focus:border-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none"
               />
-            </div>
+            </FormField>
+          </div>
 
-            <div>
-              <label
-                htmlFor="edit-customer-phone"
-                className="block text-sm font-medium text-slate-700"
-              >
-                Customer Phone
-              </label>
-              <input
-                id="edit-customer-phone"
-                type="text"
+          <div>
+            <FormField label="Customer Phone" htmlFor="edit-phone" required>
+              <Input
+                id="edit-phone"
+                type="tel"
                 required
                 value={form.customerPhone}
                 onChange={(e) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    customerPhone: e.target.value,
-                  }))
+                  setForm((prev) => ({ ...prev, customerPhone: e.target.value }))
                 }
-                className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm focus:border-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none"
               />
-            </div>
+            </FormField>
+          </div>
 
-            <div>
-              <label
-                htmlFor="edit-order-id"
-                className="block text-sm font-medium text-slate-700"
-              >
-                Order ID
-              </label>
-              <input
-                id="edit-order-id"
+          <div>
+            <FormField label="Order ID" htmlFor="edit-orderId" required>
+              <Input
+                id="edit-orderId"
                 type="text"
                 required
                 value={form.orderId}
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, orderId: e.target.value }))
                 }
-                className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm focus:border-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none"
               />
-            </div>
+            </FormField>
+          </div>
 
-            <div>
-              <label
-                htmlFor="edit-item-id"
-                className="block text-sm font-medium text-slate-700"
-              >
-                Item ID / SKU
-              </label>
-              <input
-                id="edit-item-id"
+          <div>
+            <FormField label="Item ID / SKU" htmlFor="edit-itemId" required>
+              <Input
+                id="edit-itemId"
                 type="text"
                 required
                 value={form.itemId}
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, itemId: e.target.value }))
                 }
-                className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm focus:border-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none"
               />
-            </div>
+            </FormField>
+          </div>
 
-            <div className="sm:col-span-2">
-              <label
-                htmlFor="edit-item-name"
-                className="block text-sm font-medium text-slate-700"
-              >
-                Item Name
-              </label>
-              <input
-                id="edit-item-name"
+          <div className="sm:col-span-2">
+            <FormField label="Item Name" htmlFor="edit-itemName" required>
+              <Input
+                id="edit-itemName"
                 type="text"
                 required
                 value={form.itemName}
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, itemName: e.target.value }))
                 }
-                className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm focus:border-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none"
               />
-            </div>
+            </FormField>
+          </div>
 
-            <div>
-              <label
-                htmlFor="edit-quantity"
-                className="block text-sm font-medium text-slate-700"
-              >
-                Quantity
-              </label>
-              <input
+          <div>
+            <FormField label="Quantity" htmlFor="edit-quantity" required>
+              <Input
                 id="edit-quantity"
                 type="number"
-                min={1}
-                step={1}
+                min="1"
+                step="1"
                 required
                 value={form.quantity}
                 onChange={(e) =>
@@ -239,18 +175,13 @@ export function EditRequestModal({
                     quantity: Number(e.target.value),
                   }))
                 }
-                className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm focus:border-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none"
               />
-            </div>
+            </FormField>
+          </div>
 
-            <div>
-              <label
-                htmlFor="edit-reason"
-                className="block text-sm font-medium text-slate-700"
-              >
-                Return Reason
-              </label>
-              <select
+          <div>
+            <FormField label="Return Reason" htmlFor="edit-reason" required>
+              <Select
                 id="edit-reason"
                 value={form.reason}
                 onChange={(e) =>
@@ -259,36 +190,37 @@ export function EditRequestModal({
                     reason: e.target.value as ReturnReason,
                   }))
                 }
-                className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none"
               >
-                {RETURN_REASONS.map((reason) => (
-                  <option key={reason} value={reason}>
-                    {REASON_LABELS[reason]}
+                {RETURN_REASONS.map((r) => (
+                  <option key={r} value={r}>
+                    {REASON_LABELS[r]}
                   </option>
                 ))}
-              </select>
-            </div>
+              </Select>
+            </FormField>
           </div>
+        </div>
 
-          <div className="flex flex-col-reverse gap-2 pt-3 sm:flex-row sm:justify-end">
-            <button
-              type="button"
-              onClick={handleClose}
-              disabled={isSubmitting}
-              className="inline-flex h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="inline-flex h-10 items-center justify-center rounded-lg bg-slate-900 px-4 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
-            >
-              {isSubmitting ? "Saving..." : "Save Changes"}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-100">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={handleClose}
+            disabled={isSubmitting}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            size="sm"
+            loading={isSubmitting}
+          >
+            Save Changes
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 }

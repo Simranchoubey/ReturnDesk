@@ -42,6 +42,10 @@ export interface PaginationMeta {
   totalPages: number;
   hasNextPage: boolean;
   hasPrevPage: boolean;
+  // Aliases conforming to prompt terminology
+  currentPage: number;
+  pageSize: number;
+  totalMatchingRecords: number;
 }
 
 export interface PaginatedRequestsDto {

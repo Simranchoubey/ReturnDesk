@@ -13,7 +13,11 @@ import {
   RefreshCw,
   XCircle,
 } from "lucide-react";
-import { ErrorBanner } from "@/components/ui/ErrorBanner";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Button } from "@/components/ui/Button";
+import { Skeleton, CardSkeleton } from "@/components/ui/Skeleton";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { ErrorState } from "@/components/ui/ErrorState";
 import {
   formatCurrency,
   formatShortDate,
@@ -43,20 +47,20 @@ export default function DashboardPage() {
 
   useEffect(() => {
     let active = true;
-    const fetchStats = async () => {
-      try {
-        const data = await apiFetch<DashboardStatsDto>("/api/requests/stats");
+    apiFetch<DashboardStatsDto>("/api/requests/stats")
+      .then((data) => {
         if (active) {
           setStats(data);
           setError(null);
         }
-      } catch (err) {
+      })
+      .catch((err) => {
         if (active) setError(err);
-      } finally {
+      })
+      .finally(() => {
         if (active) setLoading(false);
-      }
-    };
-    fetchStats();
+      });
+
     return () => {
       active = false;
     };
@@ -66,174 +70,184 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Operations Dashboard
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Live overview of active return requests and desk queue health.
-          </p>
-        </div>
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={loadStats}
-            disabled={loading}
-            aria-label="Refresh dashboard metrics"
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            Refresh
-          </button>
-          <Link
-            href="/requests/new"
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-xs font-medium text-white hover:bg-slate-800"
-          >
-            <PlusCircle className="h-3.5 w-3.5" />
-            New Request
-          </Link>
-        </div>
-      </div>
+      {/* Page Header */}
+      <PageHeader
+        title="Operations Dashboard"
+        description="Real-time desk queue health, live status counts, and recently logged return requests."
+        actions={
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={loading}
+              onClick={loadStats}
+              icon={<RefreshCw className="h-3.5 w-3.5" />}
+            >
+              Refresh
+            </Button>
+            <Link href="/requests/new">
+              <Button
+                variant="primary"
+                size="sm"
+                icon={<PlusCircle className="h-3.5 w-3.5" />}
+              >
+                New Request
+              </Button>
+            </Link>
+          </div>
+        }
+      />
 
       {error ? (
-        <ErrorBanner error={error} onDismiss={() => setError(null)} />
+        <ErrorState
+          error={error}
+          onRetry={loadStats}
+          title="Failed to load dashboard metrics"
+        />
       ) : null}
 
       {/* Metrics Grid */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <Link
-          href="/requests"
-          className="group rounded-xl border border-slate-200 bg-white p-4 transition-all hover:border-slate-300 hover:shadow-xs"
-        >
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-medium text-slate-600">Total Active</span>
-            <Inbox className="h-4 w-4" />
-          </div>
-          <p className="mt-2 text-2xl font-bold text-slate-900">
-            {loading ? "..." : counts?.total ?? 0}
-          </p>
-          <span className="mt-1 block text-[11px] text-slate-500 group-hover:text-slate-900">
-            View all requests &rarr;
-          </span>
-        </Link>
+        {loading && !stats ? (
+          Array.from({ length: 6 }).map((_, i) => <CardSkeleton key={i} />)
+        ) : (
+          <>
+            <Link
+              href="/requests"
+              className="group rounded-xl border border-slate-200 bg-white p-4 transition-all hover:border-slate-300 hover:shadow-xs"
+            >
+              <div className="flex items-center justify-between text-slate-500">
+                <span className="text-xs font-medium text-slate-600">Total Active</span>
+                <Inbox className="h-4 w-4 text-slate-400" />
+              </div>
+              <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
+                {counts?.total ?? 0}
+              </p>
+              <span className="mt-1 flex items-center gap-1 text-[11px] font-medium text-slate-500 group-hover:text-slate-900 transition-colors">
+                View desk <ArrowRight className="h-3 w-3" />
+              </span>
+            </Link>
 
-        <Link
-          href="/requests?status=OPEN"
-          className="group rounded-xl border border-sky-200 bg-sky-50/40 p-4 transition-all hover:border-sky-300 hover:shadow-xs"
-        >
-          <div className="flex items-center justify-between text-sky-700">
-            <span className="text-xs font-medium">Open</span>
-            <FileQuestion className="h-4 w-4" />
-          </div>
-          <p className="mt-2 text-2xl font-bold text-sky-900">
-            {loading ? "..." : counts?.OPEN ?? 0}
-          </p>
-          <span className="mt-1 block text-[11px] text-sky-700 group-hover:underline">
-            Awaiting review
-          </span>
-        </Link>
+            <Link
+              href="/requests?status=OPEN"
+              className="group rounded-xl border border-blue-200/80 bg-blue-50/40 p-4 transition-all hover:border-blue-300 hover:shadow-xs"
+            >
+              <div className="flex items-center justify-between text-blue-700">
+                <span className="text-xs font-medium">Open</span>
+                <FileQuestion className="h-4 w-4" />
+              </div>
+              <p className="mt-2 text-2xl font-bold tracking-tight text-blue-900">
+                {counts?.OPEN ?? 0}
+              </p>
+              <span className="mt-1 block text-[11px] font-medium text-blue-700 group-hover:underline">
+                Awaiting review
+              </span>
+            </Link>
 
-        <Link
-          href="/requests?status=IN_REVIEW"
-          className="group rounded-xl border border-amber-200 bg-amber-50/40 p-4 transition-all hover:border-amber-300 hover:shadow-xs"
-        >
-          <div className="flex items-center justify-between text-amber-700">
-            <span className="text-xs font-medium">In Review</span>
-            <Clock className="h-4 w-4" />
-          </div>
-          <p className="mt-2 text-2xl font-bold text-amber-900">
-            {loading ? "..." : counts?.IN_REVIEW ?? 0}
-          </p>
-          <span className="mt-1 block text-[11px] text-amber-700 group-hover:underline">
-            Action required
-          </span>
-        </Link>
+            <Link
+              href="/requests?status=IN_REVIEW"
+              className="group rounded-xl border border-amber-200/80 bg-amber-50/40 p-4 transition-all hover:border-amber-300 hover:shadow-xs"
+            >
+              <div className="flex items-center justify-between text-amber-700">
+                <span className="text-xs font-medium">In Review</span>
+                <Clock className="h-4 w-4" />
+              </div>
+              <p className="mt-2 text-2xl font-bold tracking-tight text-amber-900">
+                {counts?.IN_REVIEW ?? 0}
+              </p>
+              <span className="mt-1 block text-[11px] font-medium text-amber-700 group-hover:underline">
+                Action required
+              </span>
+            </Link>
 
-        <Link
-          href="/requests?status=APPROVED"
-          className="group rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 transition-all hover:border-emerald-300 hover:shadow-xs"
-        >
-          <div className="flex items-center justify-between text-emerald-700">
-            <span className="text-xs font-medium">Approved</span>
-            <CheckCircle2 className="h-4 w-4" />
-          </div>
-          <p className="mt-2 text-2xl font-bold text-emerald-900">
-            {loading ? "..." : counts?.APPROVED ?? 0}
-          </p>
-          <span className="mt-1 block text-[11px] text-emerald-700 group-hover:underline">
-            Ready to complete
-          </span>
-        </Link>
+            <Link
+              href="/requests?status=APPROVED"
+              className="group rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-4 transition-all hover:border-emerald-300 hover:shadow-xs"
+            >
+              <div className="flex items-center justify-between text-emerald-700">
+                <span className="text-xs font-medium">Approved</span>
+                <CheckCircle2 className="h-4 w-4" />
+              </div>
+              <p className="mt-2 text-2xl font-bold tracking-tight text-emerald-900">
+                {counts?.APPROVED ?? 0}
+              </p>
+              <span className="mt-1 block text-[11px] font-medium text-emerald-700 group-hover:underline">
+                Ready to fulfill
+              </span>
+            </Link>
 
-        <Link
-          href="/requests?status=REJECTED"
-          className="group rounded-xl border border-rose-200 bg-rose-50/40 p-4 transition-all hover:border-rose-300 hover:shadow-xs"
-        >
-          <div className="flex items-center justify-between text-rose-700">
-            <span className="text-xs font-medium">Rejected</span>
-            <XCircle className="h-4 w-4" />
-          </div>
-          <p className="mt-2 text-2xl font-bold text-rose-900">
-            {loading ? "..." : counts?.REJECTED ?? 0}
-          </p>
-          <span className="mt-1 block text-[11px] text-rose-700 group-hover:underline">
-            Terminal / Closed
-          </span>
-        </Link>
+            <Link
+              href="/requests?status=REJECTED"
+              className="group rounded-xl border border-rose-200/80 bg-rose-50/40 p-4 transition-all hover:border-rose-300 hover:shadow-xs"
+            >
+              <div className="flex items-center justify-between text-rose-700">
+                <span className="text-xs font-medium">Rejected</span>
+                <XCircle className="h-4 w-4" />
+              </div>
+              <p className="mt-2 text-2xl font-bold tracking-tight text-rose-900">
+                {counts?.REJECTED ?? 0}
+              </p>
+              <span className="mt-1 block text-[11px] font-medium text-rose-700 group-hover:underline">
+                Terminal closed
+              </span>
+            </Link>
 
-        <Link
-          href="/requests?status=COMPLETED"
-          className="group rounded-xl border border-slate-200 bg-slate-50 p-4 transition-all hover:border-slate-300 hover:shadow-xs"
-        >
-          <div className="flex items-center justify-between text-slate-600">
-            <span className="text-xs font-medium">Completed</span>
-            <PackageCheck className="h-4 w-4" />
-          </div>
-          <p className="mt-2 text-2xl font-bold text-slate-900">
-            {loading ? "..." : counts?.COMPLETED ?? 0}
-          </p>
-          <span className="mt-1 block text-[11px] text-slate-500 group-hover:underline">
-            Fulfilled
-          </span>
-        </Link>
+            <Link
+              href="/requests?status=COMPLETED"
+              className="group rounded-xl border border-slate-200 bg-emerald-950/5 p-4 transition-all hover:border-slate-300 hover:shadow-xs"
+            >
+              <div className="flex items-center justify-between text-emerald-900">
+                <span className="text-xs font-medium">Completed</span>
+                <PackageCheck className="h-4 w-4" />
+              </div>
+              <p className="mt-2 text-2xl font-bold tracking-tight text-emerald-950">
+                {counts?.COMPLETED ?? 0}
+              </p>
+              <span className="mt-1 block text-[11px] font-medium text-emerald-900 group-hover:underline">
+                Resolved
+              </span>
+            </Link>
+          </>
+        )}
       </div>
 
       {/* Recent Requests Section */}
-      <div className="rounded-xl border border-slate-200 bg-white shadow-xs">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">
+            <h2 className="text-sm font-semibold text-slate-900">
               Recent Requests
             </h2>
             <p className="text-xs text-slate-500">
-              Latest return requests submitted to the desk.
+              Latest return requests submitted across customer orders.
             </p>
           </div>
           <Link
             href="/requests"
-            className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900"
+            className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900 transition-colors"
           >
-            Go to desk <ArrowRight className="h-3 w-3" />
+            View all requests <ArrowRight className="h-3 w-3" />
           </Link>
         </div>
 
-        {loading ? (
-          <div className="p-8 text-center text-sm text-slate-500">
-            Loading recent desk requests...
+        {loading && !stats ? (
+          <div className="p-6 space-y-3">
+            <Skeleton className="h-8 w-full" />
+            <Skeleton className="h-8 w-full" />
+            <Skeleton className="h-8 w-full" />
           </div>
         ) : !stats?.recentRequests || stats.recentRequests.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500">
-            No return requests found. Use{" "}
-            <Link
-              href="/requests/new"
-              className="font-medium text-slate-900 underline"
-            >
-              New Request
-            </Link>{" "}
-            to create one.
-          </div>
+          <EmptyState
+            title="No return requests recorded yet"
+            description="The queue is currently clear. Customer requests submitted via API or portal will appear here."
+            action={
+              <Link href="/requests/new">
+                <Button variant="primary" size="sm">
+                  Log First Request
+                </Button>
+              </Link>
+            }
+          />
         ) : (
           <div className="divide-y divide-slate-100">
             {stats.recentRequests.map((req) => (
@@ -247,12 +261,12 @@ export default function DashboardPage() {
                     <span className="font-mono text-xs font-semibold text-slate-900">
                       {req.reference}
                     </span>
-                    <StatusBadge status={req.status} />
+                    <StatusBadge status={req.status} size="sm" />
                     <ReasonBadge reason={req.reason} />
                   </div>
-                  <p className="text-sm font-medium text-slate-800">
+                  <p className="text-sm font-medium text-slate-900">
                     {req.itemName}{" "}
-                    <span className="font-normal text-slate-500">
+                    <span className="font-normal text-slate-400">
                       &times; {req.quantity}
                     </span>
                   </p>
@@ -263,13 +277,15 @@ export default function DashboardPage() {
                 </div>
 
                 <div className="flex items-center justify-between sm:flex-col sm:items-end">
-                  {req.resolution && (
+                  {req.resolution ? (
                     <span className="text-xs font-medium text-slate-700">
                       {req.resolution}
                       {req.refundAmount !== null && ` (${formatCurrency(req.refundAmount)})`}
                     </span>
+                  ) : (
+                    <span className="text-xs text-slate-400">Under review</span>
                   )}
-                  <span className="text-xs text-slate-400">
+                  <span className="text-[11px] text-slate-400">
                     {formatShortDate(req.createdAt)}
                   </span>
                 </div>

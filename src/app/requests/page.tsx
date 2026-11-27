@@ -5,16 +5,19 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { RequestStatus, ReturnReason } from "@prisma/client";
 import {
-  AlertCircle,
   ArrowUpDown,
-  ChevronLeft,
-  ChevronRight,
   FilterX,
   PlusCircle,
   RefreshCw,
-  Search,
 } from "lucide-react";
-import { ErrorBanner } from "@/components/ui/ErrorBanner";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Button } from "@/components/ui/Button";
+import { SearchInput } from "@/components/ui/SearchInput";
+import { Select } from "@/components/ui/FormField";
+import { Pagination } from "@/components/ui/Pagination";
+import { TableSkeleton } from "@/components/ui/Skeleton";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { ErrorState } from "@/components/ui/ErrorState";
 import {
   ReasonBadge,
   StatusBadge,
@@ -29,9 +32,7 @@ import {
   type SortableField,
   type SortDirection,
 } from "@/lib/domain/return-rules";
-import type {
-  PaginatedRequestsDto,
-} from "@/lib/types/return-request";
+import type { PaginatedRequestsDto } from "@/lib/types/return-request";
 
 function RequestsListContent() {
   const router = useRouter();
@@ -57,11 +58,11 @@ function RequestsListContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
 
-  // Debounce search input by 350ms to prevent firing on every keystroke
+  // Debounce search input by 350ms
   useEffect(() => {
     const handler = setTimeout(() => {
       setDebouncedSearch(searchInput.trim());
-      setPage(1); // reset to page 1 on search change
+      setPage(1);
     }, 350);
 
     return () => clearTimeout(handler);
@@ -78,11 +79,13 @@ function RequestsListContent() {
     if (page > 1) params.set("page", String(page));
 
     const queryString = params.toString();
-    const targetUrl = queryString ? `/requests?${queryString}` : "/requests";
-    router.replace(targetUrl, { scroll: false });
-  }, [debouncedSearch, status, reason, sortBy, sortOrder, page, router]);
+    const currentQuery = searchParams.toString();
+    if (queryString !== currentQuery) {
+      const targetUrl = queryString ? `/requests?${queryString}` : "/requests";
+      router.replace(targetUrl, { scroll: false });
+    }
+  }, [debouncedSearch, status, reason, sortBy, sortOrder, page, router, searchParams]);
 
-  // Fetch from server API
   const fetchRequests = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -164,71 +167,64 @@ function RequestsListContent() {
 
   return (
     <div className="space-y-5">
-      {/* Page Title & Quick Actions */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Return Requests
-          </h1>
-          <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
-            Search, filter, and process active return requests across orders.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={fetchRequests}
-            disabled={loading}
-            aria-label="Refresh requests"
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
-            />
-            Refresh
-          </button>
-          <Link
-            href="/requests/new"
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-xs font-medium text-white hover:bg-slate-800"
-          >
-            <PlusCircle className="h-3.5 w-3.5" />
-            New Request
-          </Link>
-        </div>
-      </div>
+      {/* Page Header */}
+      <PageHeader
+        title="Return Requests"
+        description="Search, filter, inspect, and transition active customer return requests across orders."
+        actions={
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={loading}
+              onClick={fetchRequests}
+              icon={<RefreshCw className="h-3.5 w-3.5" />}
+            >
+              Refresh
+            </Button>
+            <Link href="/requests/new">
+              <Button
+                variant="primary"
+                size="sm"
+                icon={<PlusCircle className="h-3.5 w-3.5" />}
+              >
+                New Request
+              </Button>
+            </Link>
+          </div>
+        }
+      />
 
       {error ? (
-        <ErrorBanner error={error} onDismiss={() => setError(null)} />
+        <ErrorState
+          error={error}
+          onRetry={fetchRequests}
+          title="Failed to load requests"
+        />
       ) : null}
 
-      {/* Controls Bar: Search, Status, Reason, Sorting */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12">
-          {/* Debounced Search */}
-          <div className="relative lg:col-span-4">
-            <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">
-              <Search className="h-4 w-4" />
-            </span>
-            <input
-              type="text"
+      {/* Filter & Control Bar */}
+      <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-3">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
+          {/* Search Input */}
+          <div className="lg:col-span-5">
+            <SearchInput
               value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
+              onChange={setSearchInput}
               placeholder="Search customer, order, reference..."
               aria-label="Search requests"
-              className="h-9 w-full rounded-lg border border-slate-300 bg-slate-50/50 pr-3 pl-9 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:bg-white focus:ring-1 focus:ring-slate-900 focus:outline-none"
             />
           </div>
 
           {/* Status Filter */}
           <div className="lg:col-span-3">
-            <select
+            <Select
               value={status}
               onChange={(e) => {
                 setStatus(e.target.value);
                 setPage(1);
               }}
               aria-label="Filter by status"
-              className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-700 focus:border-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none"
             >
               <option value="">All Statuses</option>
               {REQUEST_STATUSES.map((st) => (
@@ -236,19 +232,18 @@ function RequestsListContent() {
                   {STATUS_LABELS[st]}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
 
           {/* Reason Filter */}
-          <div className="lg:col-span-3">
-            <select
+          <div className="lg:col-span-2">
+            <Select
               value={reason}
               onChange={(e) => {
                 setReason(e.target.value);
                 setPage(1);
               }}
               aria-label="Filter by reason"
-              className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-700 focus:border-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none"
             >
               <option value="">All Reasons</option>
               {RETURN_REASONS.map((r) => (
@@ -256,12 +251,12 @@ function RequestsListContent() {
                   {REASON_LABELS[r]}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
 
-          {/* Sort Controls */}
-          <div className="flex items-center gap-2 lg:col-span-2">
-            <select
+          {/* Sorting Dropdown */}
+          <div className="lg:col-span-2">
+            <Select
               value={`${sortBy}-${sortOrder}`}
               onChange={(e) => {
                 const [sb, so] = e.target.value.split("-") as [
@@ -272,29 +267,34 @@ function RequestsListContent() {
                 setSortOrder(so);
                 setPage(1);
               }}
-              aria-label="Sort by field and order"
-              className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none"
+              aria-label="Sort by field and direction"
             >
               <option value="createdAt-desc">Newest First</option>
               <option value="createdAt-asc">Oldest First</option>
               <option value="updatedAt-desc">Recently Updated</option>
+              <option value="updatedAt-asc">Least Recently Updated</option>
               <option value="reference-asc">Reference (A-Z)</option>
               <option value="reference-desc">Reference (Z-A)</option>
               <option value="status-asc">Status (A-Z)</option>
-            </select>
+              <option value="status-desc">Status (Z-A)</option>
+            </Select>
           </div>
         </div>
 
+        {/* Filter Summary & Quick Reset */}
         {hasActiveFilters && (
-          <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
+          <div className="flex items-center justify-between border-t border-slate-100 pt-2.5 text-xs text-slate-500">
             <span>
-              Showing filtered results (
-              {data ? `${data.pagination.total} matching` : "..."})
+              Filtered results:{" "}
+              <strong className="text-slate-900 font-semibold">
+                {data ? `${data.pagination.total} matching` : "..."}
+              </strong>
             </span>
             <button
               type="button"
               onClick={clearAllFilters}
-              className="inline-flex items-center gap-1 font-medium text-slate-700 hover:text-slate-900"
+              aria-label="Clear filters"
+              className="inline-flex items-center gap-1 font-medium text-slate-700 hover:text-slate-900 transition-colors"
             >
               <FilterX className="h-3 w-3" />
               Clear filters
@@ -303,41 +303,34 @@ function RequestsListContent() {
         )}
       </div>
 
-      {/* Main Listing: Responsive Card Layout for Mobile (<640px) & Table for Desktop (>=640px) */}
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+      {/* Main Listing View */}
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
         {loading && !data ? (
-          <div className="p-12 text-center text-sm text-slate-500">
-            <RefreshCw className="mx-auto h-6 w-6 animate-spin text-slate-400" />
-            <p className="mt-2">Loading return requests from server...</p>
+          <div className="p-4">
+            <TableSkeleton rows={8} cols={6} />
           </div>
         ) : !data || data.items.length === 0 ? (
-          <div className="p-12 text-center">
-            <AlertCircle className="mx-auto h-8 w-8 text-slate-300" />
-            <h3 className="mt-2 text-sm font-semibold text-slate-900">
-              No return requests found
-            </h3>
-            <p className="mt-1 text-xs text-slate-500">
-              {hasActiveFilters
-                ? "No active requests match your search and filter criteria."
-                : "No return requests have been logged yet."}
-            </p>
-            {hasActiveFilters ? (
-              <button
-                type="button"
-                onClick={clearAllFilters}
-                className="mt-4 inline-flex h-8 items-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                Clear all filters
-              </button>
-            ) : (
-              <Link
-                href="/requests/new"
-                className="mt-4 inline-flex h-8 items-center rounded-lg bg-slate-900 px-3 text-xs font-medium text-white hover:bg-slate-800"
-              >
-                Create first request
-              </Link>
-            )}
-          </div>
+          <EmptyState
+            title={hasActiveFilters ? "No matching requests found" : "No return requests yet"}
+            description={
+              hasActiveFilters
+                ? "No active requests match your current search and filter parameters. Try clearing your filters or refining your search term."
+                : "No return requests have been logged in the desk database. Use the New Request button to create one."
+            }
+            action={
+              hasActiveFilters ? (
+                <Button variant="secondary" size="sm" onClick={clearAllFilters}>
+                  Clear all filters
+                </Button>
+              ) : (
+                <Link href="/requests/new">
+                  <Button variant="primary" size="sm">
+                    Create first request
+                  </Button>
+                </Link>
+              )
+            }
+          />
         ) : (
           <>
             {/* Desktop Table View */}
@@ -349,36 +342,36 @@ function RequestsListContent() {
                       <button
                         type="button"
                         onClick={() => toggleSort("reference")}
-                        className="inline-flex items-center gap-1 hover:text-slate-900"
+                        className="inline-flex items-center gap-1 font-semibold hover:text-slate-900 transition-colors"
                       >
                         Reference
-                        <ArrowUpDown className="h-3 w-3" />
+                        <ArrowUpDown className="h-3 w-3 text-slate-400" />
                       </button>
                     </th>
                     <th scope="col" className="px-4 py-3">
                       <button
                         type="button"
                         onClick={() => toggleSort("status")}
-                        className="inline-flex items-center gap-1 hover:text-slate-900"
+                        className="inline-flex items-center gap-1 font-semibold hover:text-slate-900 transition-colors"
                       >
                         Status
-                        <ArrowUpDown className="h-3 w-3" />
+                        <ArrowUpDown className="h-3 w-3 text-slate-400" />
                       </button>
                     </th>
-                    <th scope="col" className="px-4 py-3">Customer</th>
-                    <th scope="col" className="px-4 py-3">Order & Product</th>
-                    <th scope="col" className="px-4 py-3">Reason</th>
+                    <th scope="col" className="px-4 py-3 font-semibold">Customer</th>
+                    <th scope="col" className="px-4 py-3 font-semibold">Order & Item</th>
+                    <th scope="col" className="px-4 py-3 font-semibold">Reason</th>
                     <th scope="col" className="px-4 py-3">
                       <button
                         type="button"
                         onClick={() => toggleSort("createdAt")}
-                        className="inline-flex items-center gap-1 hover:text-slate-900"
+                        className="inline-flex items-center gap-1 font-semibold hover:text-slate-900 transition-colors"
                       >
                         Created
-                        <ArrowUpDown className="h-3 w-3" />
+                        <ArrowUpDown className="h-3 w-3 text-slate-400" />
                       </button>
                     </th>
-                    <th scope="col" className="px-4 py-3 text-right">
+                    <th scope="col" className="px-4 py-3 text-right font-semibold">
                       Action
                     </th>
                   </tr>
@@ -389,7 +382,7 @@ function RequestsListContent() {
                       key={req.id}
                       className="transition-colors hover:bg-slate-50/70"
                     >
-                      <td className="px-4 py-3.5 font-mono font-semibold text-slate-900">
+                      <td className="px-4 py-3 font-mono font-semibold text-slate-900">
                         <Link
                           href={`/requests/${req.id}`}
                           className="hover:underline"
@@ -397,10 +390,10 @@ function RequestsListContent() {
                           {req.reference}
                         </Link>
                       </td>
-                      <td className="px-4 py-3.5">
-                        <StatusBadge status={req.status} />
+                      <td className="px-4 py-3">
+                        <StatusBadge status={req.status} size="sm" />
                       </td>
-                      <td className="px-4 py-3.5">
+                      <td className="px-4 py-3">
                         <p className="font-medium text-slate-900">
                           {req.customerName}
                         </p>
@@ -408,25 +401,24 @@ function RequestsListContent() {
                           {req.customerEmail}
                         </p>
                       </td>
-                      <td className="px-4 py-3.5">
+                      <td className="px-4 py-3">
                         <p className="font-mono text-slate-700">{req.orderId}</p>
-                        <p className="text-slate-900">
+                        <p className="text-slate-900 truncate max-w-xs">
                           {req.itemName}{" "}
                           <span className="text-slate-400">&times; {req.quantity}</span>
                         </p>
                       </td>
-                      <td className="px-4 py-3.5">
+                      <td className="px-4 py-3">
                         <ReasonBadge reason={req.reason} />
                       </td>
-                      <td className="px-4 py-3.5 whitespace-nowrap text-slate-500">
+                      <td className="px-4 py-3 whitespace-nowrap text-slate-500">
                         {formatShortDate(req.createdAt)}
                       </td>
-                      <td className="px-4 py-3.5 text-right whitespace-nowrap">
-                        <Link
-                          href={`/requests/${req.id}`}
-                          className="inline-flex h-7 items-center rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900"
-                        >
-                          View
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <Link href={`/requests/${req.id}`}>
+                          <Button variant="secondary" size="xs">
+                            View
+                          </Button>
                         </Link>
                       </td>
                     </tr>
@@ -435,22 +427,22 @@ function RequestsListContent() {
               </table>
             </div>
 
-            {/* Mobile Card View (<640px) */}
+            {/* Mobile Cards View (<640px) */}
             <div className="divide-y divide-slate-100 sm:hidden">
               {data.items.map((req) => (
                 <Link
                   key={req.id}
                   href={`/requests/${req.id}`}
-                  className="block p-4 transition-colors hover:bg-slate-50/80"
+                  className="block p-4 transition-colors hover:bg-slate-50/80 active:bg-slate-100"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-xs font-bold text-slate-900">
                       {req.reference}
                     </span>
-                    <StatusBadge status={req.status} />
+                    <StatusBadge status={req.status} size="sm" />
                   </div>
 
-                  <p className="mt-2 text-sm font-medium text-slate-900">
+                  <p className="mt-1.5 text-sm font-medium text-slate-900">
                     {req.itemName}{" "}
                     <span className="font-normal text-slate-400">
                       &times; {req.quantity}
@@ -473,53 +465,12 @@ function RequestsListContent() {
               ))}
             </div>
 
-            {/* Server-Side Pagination Bar */}
-            <div className="flex flex-col gap-3 border-t border-slate-200 bg-slate-50/50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-              <div className="text-xs text-slate-500">
-                Showing{" "}
-                <span className="font-medium text-slate-900">
-                  {data.pagination.total === 0
-                    ? 0
-                    : (data.pagination.page - 1) * data.pagination.limit + 1}
-                </span>{" "}
-                to{" "}
-                <span className="font-medium text-slate-900">
-                  {Math.min(
-                    data.pagination.page * data.pagination.limit,
-                    data.pagination.total
-                  )}
-                </span>{" "}
-                of{" "}
-                <span className="font-medium text-slate-900">
-                  {data.pagination.total}
-                </span>{" "}
-                requests
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  disabled={!data.pagination.hasPrevPage || loading}
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                  Prev
-                </button>
-                <span className="text-xs text-slate-600">
-                  Page {data.pagination.page} of {data.pagination.totalPages}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setPage((p) => p + 1)}
-                  disabled={!data.pagination.hasNextPage || loading}
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-                >
-                  Next
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
+            {/* Pagination Component */}
+            <Pagination
+              pagination={data.pagination}
+              onPageChange={(newPage) => setPage(newPage)}
+              loading={loading}
+            />
           </>
         )}
       </div>
@@ -531,8 +482,8 @@ export default function RequestsPage() {
   return (
     <Suspense
       fallback={
-        <div className="p-12 text-center text-sm text-slate-500">
-          Loading desk...
+        <div className="p-8">
+          <TableSkeleton rows={6} cols={5} />
         </div>
       }
     >

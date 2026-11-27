@@ -117,9 +117,10 @@ export async function listReturnRequests(
     ];
   }
 
+  // Ensure stable sorting by adding a unique secondary sort key (id)
   const orderBy: Prisma.ReturnRequestOrderByWithRelationInput[] = [
     { [query.sortBy]: query.sortOrder },
-    { id: "desc" },
+    { id: query.sortOrder },
   ];
 
   const skip = (query.page - 1) * query.limit;
@@ -145,6 +146,9 @@ export async function listReturnRequests(
       totalPages,
       hasNextPage: query.page < totalPages,
       hasPrevPage: query.page > 1,
+      currentPage: query.page,
+      pageSize: query.limit,
+      totalMatchingRecords: total,
     },
   };
 }
