@@ -1,0 +1,65 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ReturnReason {
+  DAMAGED
+  WRONG_ITEM
+  SIZE_ISSUE
+  NOT_AS_DESCRIBED
+  CHANGED_MIND
+}
+
+enum RequestStatus {
+  OPEN
+  IN_REVIEW
+  APPROVED
+  REJECTED
+  COMPLETED
+}
+
+enum ResolutionType {
+  REFUND
+  REPLACEMENT
+  STORE_CREDIT
+}
+
+model ReturnRequest {
+  id            String          @id @default(uuid()) @db.Uuid
+  reference     String          @unique @db.VarChar(32)
+  customerName  String          @map("customer_name") @db.VarChar(150)
+  customerEmail String          @map("customer_email") @db.VarChar(255)
+  customerPhone String          @map("customer_phone") @db.VarChar(40)
+  orderId       String          @map("order_id") @db.VarChar(100)
+  itemId        String          @map("item_id") @db.VarChar(100)
+  itemName      String          @map("item_name") @db.VarChar(200)
+  quantity      Int
+  reason        ReturnReason
+  status        RequestStatus   @default(OPEN)
+  resolution    ResolutionType?
+  refundAmount  Decimal?        @map("refund_amount") @db.Decimal(12, 2)
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  removedAt     DateTime?       @map("removed_at") @db.Timestamptz(6)
+
+  notes Note[]
+
+  @@map("return_requests")
+}
+
+model Note {
+  id        String   @id @default(uuid()) @db.Uuid
+  requestId String   @map("request_id") @db.Uuid
+  content   String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  request ReturnRequest @relation(fields: [requestId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([requestId, createdAt], map: "idx_notes_request_created")
+  @@map("notes")
+}
