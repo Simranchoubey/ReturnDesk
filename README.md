@@ -49,6 +49,7 @@ Full documentation is available in [`docs/`](docs/):
 - [`docs/API.md`](docs/API.md)
 - [`docs/BUSINESS_RULES.md`](docs/BUSINESS_RULES.md)
 - [`docs/TEST_PLAN.md`](docs/TEST_PLAN.md)
+- [`docs/QA_REPORT.md`](docs/QA_REPORT.md)
 - [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md)
 
 ---

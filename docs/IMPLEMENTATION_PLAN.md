@@ -25,6 +25,6 @@ Status tracking legend: `Not started` | `In progress` | `Implemented` | `Tested`
 | **5. Frontend UI** | Create request form | Tested | Form validation, auto-generated reference, error banner |
 | **5. Frontend UI** | Request detail screen (edit, lifecycle actions, approval modal, notes) | Tested | State-aware buttons, confirmation dialogs, approval resolution modal |
 | **6. Seed Data** | Reproducible seed script (`>= 30` requests, all statuses/reasons, notes) | Tested | 32 realistic requests seeded across all 5 reasons and 5 statuses |
-| **7. Testing & QA** | Vitest unit & real-PostgreSQL integration tests | Tested | 21/21 passing tests covering lifecycle, duplicates, locking, removal |
-| **7. Testing & QA** | Playwright E2E tests (including 375px viewport) | Tested | 8/8 passing tests covering desktop & 375px mobile user workflows |
+| **7. Testing & QA** | Vitest unit & real-PostgreSQL integration tests | Tested | 39/39 passing tests (12 unit + 27 DB integration) covering lifecycle, duplicates, locking, removal, triggers, and foreign keys |
+| **7. Testing & QA** | Playwright E2E tests (including 375px viewport) | Tested | 14/14 passing tests covering desktop & 375px mobile user workflows A-E |
 | **8. Verification** | Production build (`npm run build`), full test run, README sync | Tested | Next.js production bundle compiled cleanly in 1.3s with zero errors |

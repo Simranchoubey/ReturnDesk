@@ -7,6 +7,12 @@ import {
   validateApprovalResolution,
 } from "@/lib/domain/return-rules";
 import { BadRequestError, ConflictError } from "@/lib/errors/app-error";
+import {
+  createNoteSchema,
+  createRequestSchema,
+  listRequestsQuerySchema,
+  updateRequestSchema,
+} from "@/lib/validation/request-schemas";
 
 describe("return-rules domain logic", () => {
   describe("BR-01: Status lifecycle transitions", () => {
@@ -219,6 +225,135 @@ describe("return-rules domain logic", () => {
         canRemove: false,
         canAddNote: true,
       });
+    });
+  });
+
+  describe("Input Validation & Zod Schemas", () => {
+    it("validates createRequestSchema correctly", () => {
+      const validPayload = {
+        customerName: "Aarav Mehta",
+        customerEmail: "aarav@example.com",
+        customerPhone: "+1-555-0142",
+        orderId: "ORD-1001",
+        itemId: "SKU-100",
+        itemName: "Ergonomic Footrest",
+        quantity: 2,
+        reason: "DAMAGED",
+      };
+      expect(createRequestSchema.parse(validPayload)).toEqual(validPayload);
+
+      // Empty / whitespace customer name
+      expect(() =>
+        createRequestSchema.parse({ ...validPayload, customerName: "   " })
+      ).toThrow();
+
+      // Invalid email address
+      expect(() =>
+        createRequestSchema.parse({ ...validPayload, customerEmail: "not-an-email" })
+      ).toThrow(/valid email address/);
+
+      // Short / invalid phone
+      expect(() =>
+        createRequestSchema.parse({ ...validPayload, customerPhone: "123" })
+      ).toThrow(/at least 7 characters/);
+
+      // Non-positive quantity
+      expect(() =>
+        createRequestSchema.parse({ ...validPayload, quantity: 0 })
+      ).toThrow(/at least 1/);
+
+      expect(() =>
+        createRequestSchema.parse({ ...validPayload, quantity: -5 })
+      ).toThrow(/at least 1/);
+
+      expect(() =>
+        createRequestSchema.parse({ ...validPayload, quantity: 1.5 })
+      ).toThrow(/whole number/);
+
+      // Quantity exceeding max
+      expect(() =>
+        createRequestSchema.parse({ ...validPayload, quantity: 10001 })
+      ).toThrow(/at most 10000/);
+
+      // Invalid reason enum
+      expect(() =>
+        createRequestSchema.parse({ ...validPayload, reason: "BOGUS_REASON" })
+      ).toThrow(/Invalid return reason/);
+    });
+
+    it("validates updateRequestSchema and prevents empty payloads", () => {
+      // Empty update object is rejected
+      expect(() => updateRequestSchema.parse({})).toThrow(
+        /Provide at least one editable field to update/
+      );
+
+      // Partial valid updates succeed
+      expect(updateRequestSchema.parse({ quantity: 5 })).toEqual({ quantity: 5 });
+      expect(
+        updateRequestSchema.parse({ customerName: "Maya Lin", reason: "WRONG_ITEM" })
+      ).toEqual({ customerName: "Maya Lin", reason: "WRONG_ITEM" });
+    });
+
+    it("validates createNoteSchema content boundaries", () => {
+      // Valid note
+      expect(createNoteSchema.parse({ content: "Valid note text" })).toEqual({
+        content: "Valid note text",
+      });
+
+      // Empty or whitespace-only note
+      expect(() => createNoteSchema.parse({ content: "" })).toThrow(
+        /Note content is required/
+      );
+      expect(() => createNoteSchema.parse({ content: "   " })).toThrow(
+        /Note content is required/
+      );
+
+      // Note exceeding 2000 chars
+      expect(() =>
+        createNoteSchema.parse({ content: "a".repeat(2001) })
+      ).toThrow(/at most 2000 characters/);
+    });
+
+    it("validates listRequestsQuerySchema boundaries and sort allowlist", () => {
+      // Defaults
+      const def = listRequestsQuerySchema.parse({});
+      expect(def.page).toBe(1);
+      expect(def.limit).toBe(10);
+      expect(def.sortBy).toBe("createdAt");
+      expect(def.sortOrder).toBe("desc");
+
+      // Valid custom values
+      const custom = listRequestsQuerySchema.parse({
+        page: "3",
+        limit: "25",
+        sortBy: "reference",
+        sortOrder: "asc",
+        status: "OPEN",
+        reason: "DAMAGED",
+        search: "  Rahul  ",
+      });
+      expect(custom.page).toBe(3);
+      expect(custom.limit).toBe(25);
+      expect(custom.sortBy).toBe("reference");
+      expect(custom.sortOrder).toBe("asc");
+      expect(custom.status).toBe("OPEN");
+      expect(custom.reason).toBe("DAMAGED");
+      expect(custom.search).toBe("Rahul");
+
+      // Disallowed sort field
+      expect(() =>
+        listRequestsQuerySchema.parse({ sortBy: "customerName" })
+      ).toThrow(/Unsupported sort field/);
+
+      // Disallowed page < 1
+      expect(() => listRequestsQuerySchema.parse({ page: 0 })).toThrow(
+        /at least 1/
+      );
+
+      // Disallowed limit > 100
+      expect(() => listRequestsQuerySchema.parse({ limit: 101 })).toThrow(
+        /at most 100/
+      );
     });
   });
 });
