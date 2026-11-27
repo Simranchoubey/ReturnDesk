@@ -129,6 +129,14 @@ Validation errors (`400`) may also include field-level details in `error.details
   }
   ```
 - **Valid `reason` values**: `DAMAGED`, `WRONG_ITEM`, `SIZE_ISSUE`, `NOT_AS_DESCRIBED`, `CHANGED_MIND`.
+- **Field constraints**:
+  - `customerName`: 1 to 150 characters (trimmed).
+  - `customerEmail`: valid RFC-compliant email address up to 255 characters.
+  - `customerPhone`: 7 to 40 characters matching phone format (digits, optional leading `+`, spaces, dashes, parentheses).
+  - `orderId`: 1 to 100 characters.
+  - `itemId`: 1 to 100 characters.
+  - `itemName`: 1 to 200 characters.
+  - `quantity`: positive integer between 1 and 10000.
 - **Success Response (`201`)**:
   Returns `{ "success": true, "data": { ...createdRequest } }`.
 - **Error Responses**:
@@ -214,6 +222,7 @@ Validation errors (`400`) may also include field-level details in `error.details
 ### 6. Update Return Request Details
 - **Method & URL**: `PATCH /api/requests/[id]`
 - **Purpose**: Updates customer, order, item, quantity, or reason fields for an unlocked (`OPEN` or `IN_REVIEW`) request.
+- **Protected Fields**: Clients cannot alter system-managed fields (`id`, `reference`, `status`, `createdAt`, `updatedAt`, `removedAt`); any supplied protected fields are excluded from update schemas.
 - **Request Body** (at least one editable field required):
   ```json
   {

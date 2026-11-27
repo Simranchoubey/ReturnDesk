@@ -56,7 +56,15 @@ export const createRequestSchema = z.object({
     .min(1, "Customer email is required.")
     .max(255, "Customer email must be at most 255 characters.")
     .email("Please provide a valid email address."),
-  customerPhone: trimmedString("Customer phone", 40),
+  customerPhone: z
+    .string({ error: "Customer phone is required." })
+    .trim()
+    .min(7, "Customer phone must be at least 7 characters.")
+    .max(40, "Customer phone must be at most 40 characters.")
+    .regex(
+      /^[+]?[(]?[0-9]{1,4}[)]?[-\s./0-9]*$/,
+      "Please provide a valid phone number (e.g. +1-555-0142)."
+    ),
   orderId: trimmedString("Order ID", 100),
   itemId: trimmedString("Item ID", 100),
   itemName: trimmedString("Item name", 200),

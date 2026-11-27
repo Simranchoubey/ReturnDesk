@@ -102,10 +102,35 @@ describe("ReturnDesk API & PostgreSQL Integration Tests", () => {
       const { status, body } = await createSampleRequest({
         quantity: 0,
         customerEmail: "not-an-email",
+        customerPhone: "12",
       });
       expect(status).toBe(400);
       expect(body.success).toBe(false);
       expect(body.error.code).toBe("VALIDATION_ERROR");
+      expect(body.error.details).toHaveProperty("customerPhone");
+    });
+
+    it("handles invalid UUIDs and missing requests appropriately", async () => {
+      const invalidIdRes = await getRequestHandler(
+        jsonRequest("http://localhost/api/requests/not-a-uuid", "GET"),
+        { params: Promise.resolve({ id: "not-a-uuid" }) }
+      );
+      expect(invalidIdRes.status).toBe(400);
+      expect((await invalidIdRes.json()).error.code).toBe("INVALID_ID");
+
+      const notFoundRes = await getRequestHandler(
+        jsonRequest(
+          "http://localhost/api/requests/00000000-0000-0000-0000-000000000000",
+          "GET"
+        ),
+        {
+          params: Promise.resolve({
+            id: "00000000-0000-0000-0000-000000000000",
+          }),
+        }
+      );
+      expect(notFoundRes.status).toBe(404);
+      expect((await notFoundRes.json()).error.code).toBe("REQUEST_NOT_FOUND");
     });
   });
 
@@ -388,6 +413,38 @@ describe("ReturnDesk API & PostgreSQL Integration Tests", () => {
       );
       expect(editRejected.status).toBe(409);
       expect((await editRejected.json()).error.code).toBe("REQUEST_LOCKED");
+    });
+
+    it("safely ignores protected fields (reference, status, id, createdAt) in PATCH and rejects empty update payload", async () => {
+      const created = await createSampleRequest();
+      const id = created.body.data.id;
+      const originalRef = created.body.data.reference;
+
+      // Empty payload
+      const emptyUpdate = await updateRequestHandler(
+        jsonRequest(`http://localhost/api/requests/${id}`, "PATCH", {}),
+        { params: Promise.resolve({ id }) }
+      );
+      expect(emptyUpdate.status).toBe(400);
+      expect((await emptyUpdate.json()).error.code).toBe("VALIDATION_ERROR");
+
+      // Attempting to overwrite protected fields
+      const updateWithProtected = await updateRequestHandler(
+        jsonRequest(`http://localhost/api/requests/${id}`, "PATCH", {
+          customerName: "Updated Name",
+          reference: "RD-99999",
+          status: "COMPLETED",
+          id: "00000000-0000-0000-0000-000000000000",
+          createdAt: "2020-01-01T00:00:00.000Z",
+        }),
+        { params: Promise.resolve({ id }) }
+      );
+      expect(updateWithProtected.status).toBe(200);
+      const updatedBody = (await updateWithProtected.json()).data;
+      expect(updatedBody.customerName).toBe("Updated Name");
+      expect(updatedBody.reference).toBe(originalRef);
+      expect(updatedBody.status).toBe("OPEN");
+      expect(updatedBody.id).toBe(id);
     });
   });
 
