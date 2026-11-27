@@ -23,6 +23,7 @@ export function getEnv(): z.infer<typeof envSchema> {
 
   const parsed = envSchema.safeParse({
     DATABASE_URL: process.env.DATABASE_URL,
+    NODE_ENV: process.env.NODE_ENV || "development",
   });
 
   if (!parsed.success) {
